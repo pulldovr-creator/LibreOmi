@@ -68,7 +68,10 @@ android {
     namespace = "org.libreomi.app"
     // Flutter 3.47.2's Gradle plugin compiles against 36; see docs/04 §2.
     compileSdk = 36
-    ndkVersion = flutter.ndkVersion
+    // Pinned (2026-12-02): Flutter's default NDK (28.2.13676358) repeatedly
+    // downloaded corrupt on CI runners ("Error reading Zip content",
+    // sdkmanager exit 1 during project configuration). r27 is the LTS line.
+    ndkVersion = "27.0.12077973"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -148,6 +148,43 @@
   "@settings_gemini_hint": {
     "description": "Explanation under the Gemini API key field of the split route and the no-key fallback"
   },
+  "settings_home_header": "Home System",
+  "@settings_home_header": {
+    "description": "Section header for the home transcription system (Drive drop) configuration card"
+  },
+  "settings_home_publicKeyLabel": "Home computer public key (age1…)",
+  "@settings_home_publicKeyLabel": {
+    "description": "Label for the field holding the home computer's age recipient public key"
+  },
+  "settings_home_hint": "Private recordings marked for home are encrypted on this phone to the key above, uploaded to a Drive drop folder, and transcribed by your home computer, which returns the transcript through Drive. Only your home computer can decrypt them.",
+  "@settings_home_hint": {
+    "description": "Explanation under the home public key field of how the home route works"
+  },
+  "settings_home_foldersReady": "Drive folders are ready: “LibreOmi Drop” for uploads, “LibreOmi Results” for transcripts.",
+  "@settings_home_foldersReady": {
+    "description": "Status line shown when the Drive drop and results folders exist"
+  },
+  "settings_home_foldersMissing": "Drive folders are not set up yet. Connect Drive to create them.",
+  "@settings_home_foldersMissing": {
+    "description": "Status line shown before the Drive folders have been created"
+  },
+  "settings_home_connectAction": "Connect Drive and create folders",
+  "@settings_home_connectAction": {
+    "description": "Button that signs in to Drive and creates the home system's folders"
+  },
+  "settings_home_connected": "Home system connected. The Drive folders are ready.",
+  "@settings_home_connected": {
+    "description": "Confirmation shown after the Drive connect and folder setup succeed"
+  },
+  "settings_home_connectFailed": "Home system setup failed: {error}",
+  "@settings_home_connectFailed": {
+    "description": "Error shown when the Drive connect or folder setup fails",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "settings_llm_header": "LLM",
   "@settings_llm_header": {
     "description": "Section header for the LLM (chat/summarisation) configuration card"
@@ -2176,6 +2213,14 @@
   "@settings_privacy_routeOnDeviceSubtitle": {
     "description": "Subtitle of the route row when no Gemini key is set"
   },
+  "settings_privacy_routeHomeGeminiSubtitle": "Gemini for ordinary recordings (kept: accurate model, the rest: batch). Private recordings never go to a cloud: on-device, or the home system for those marked for home.",
+  "@settings_privacy_routeHomeGeminiSubtitle": {
+    "description": "Subtitle of the route row when the home system is configured and a Gemini key is set"
+  },
+  "settings_privacy_routeHomeOnDeviceSubtitle": "No Gemini key, so recordings are transcribed on this phone — except private recordings marked for home, which the home system transcribes.",
+  "@settings_privacy_routeHomeOnDeviceSubtitle": {
+    "description": "Subtitle of the route row when the home system is configured and no Gemini key is set"
+  },
   "quietWindows_title": "Quiet windows",
   "@quietWindows_title": {
     "description": "App bar title of the quiet windows settings page"
@@ -2295,5 +2340,17 @@
   "conversation_recording_audioDeleted": "Audio deleted by the retention setting",
   "@conversation_recording_audioDeleted": {
     "description": "Note on a conversation whose raw audio the retention sweep deleted"
+  },
+  "conversation_recording_privateHome": "Private — transcribed at home",
+  "@conversation_recording_privateHome": {
+    "description": "Note on a conversation whose recording is private and destined for the home system"
+  },
+  "conversation_recording_destinationOnDevice": "On device",
+  "@conversation_recording_destinationOnDevice": {
+    "description": "Button setting a private recording's destination to this phone"
+  },
+  "conversation_recording_destinationHome": "Home system",
+  "@conversation_recording_destinationHome": {
+    "description": "Button setting a private recording's destination to the home system"
   }
 }

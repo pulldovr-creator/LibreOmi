@@ -37,6 +37,14 @@
   "settings_gemini_header": "Gemini API 키",
   "settings_gemini_getKeyHint": "aistudio.google.com에서 발급",
   "settings_gemini_hint": "휴대폰이 Wi-Fi에 연결되었거나 충전 중일 때 저장된 녹음을 전사하는 데 사용됩니다. 중요 표시된 대화는 정확도 높은 전사 모델을, 나머지는 저렴한 배치 모델을 사용합니다. 비공개로 표시된 녹음은 절대 전송되지 않으며, 키가 없으면 모든 녹음이 이 휴대폰에서 전사됩니다.",
+  "settings_home_header": "홈 시스템",
+  "settings_home_publicKeyLabel": "집 컴퓨터 공개 키 (age1…)",
+  "settings_home_hint": "홈으로 표시된 비공개 녹음은 이 휴대폰에서 위 키로 암호화되어 Drive 드롭 폴더에 업로드되고, 집 컴퓨터가 전사한 뒤 전사 결과를 Drive를 통해 돌려보냅니다. 복호화할 수 있는 것은 집 컴퓨터뿐입니다.",
+  "settings_home_foldersReady": "Drive 폴더가 준비되었습니다: 업로드용 “LibreOmi Drop”, 전사 결과용 “LibreOmi Results”.",
+  "settings_home_foldersMissing": "Drive 폴더가 아직 설정되지 않았습니다. Drive를 연결해 폴더를 만드세요.",
+  "settings_home_connectAction": "Drive 연결 및 폴더 만들기",
+  "settings_home_connected": "홈 시스템이 연결되었습니다. Drive 폴더가 준비되었습니다.",
+  "settings_home_connectFailed": "홈 시스템 설정에 실패했습니다: {error}",
   "settings_llm_header": "LLM",
   "settings_llm_apiKeyHint": "아래에 설정한 엔드포인트의 키입니다. Ollama처럼 키가 필요 없는 로컬 서버라면 비워 두세요.",
   "settings_llm_providerLabel": "제공자",
@@ -450,6 +458,8 @@
   "settings_privacy_routeTitle": "전사 경로",
   "settings_privacy_routeGeminiSubtitle": "Gemini: 중요 표시된 대화는 정확도 높은 모델을, 나머지는 배치 모델을 사용합니다. 비공개 녹음은 항상 온디바이스로 처리됩니다.",
   "settings_privacy_routeOnDeviceSubtitle": "온디바이스 전용 — Gemini 키가 설정되지 않아 녹음이 이 휴대폰에서 전사됩니다.",
+  "settings_privacy_routeHomeGeminiSubtitle": "일반 녹음은 Gemini가 전사합니다(중요 표시: 정확도 모델, 나머지: 배치 모델). 비공개 녹음은 클라우드에 가지 않습니다: 기기에서 전사하거나, 홈으로 표시된 항목은 홈 시스템이 전사합니다.",
+  "settings_privacy_routeHomeOnDeviceSubtitle": "Gemini 키가 없어 녹음은 이 휴대폰에서 전사됩니다. 단, 홈으로 표시된 비공개 녹음은 홈 시스템이 전사합니다.",
   "quietWindows_title": "조용한 시간대",
   "quietWindows_emptyTitle": "설정된 조용한 시간대가 없습니다",
   "quietWindows_emptySubtitle": "학교 시간 같은 시간대를 추가하면, 그 시간에 녹음된 오디오는 처리되거나 전송되지 않고 검토할 수 있도록 이 휴대폰에 보관됩니다.",
@@ -479,5 +489,8 @@
   "conversation_recording_markKeptAction": "중요로 표시",
   "conversation_recording_unmarkKeptAction": "중요 표시 해제",
   "conversation_recording_audioKept": "오디오가 이 휴대폰에 보관되어 있습니다",
-  "conversation_recording_audioDeleted": "보관 설정에 따라 오디오가 삭제되었습니다"
+  "conversation_recording_audioDeleted": "보관 설정에 따라 오디오가 삭제되었습니다",
+  "conversation_recording_privateHome": "비공개 — 집에서 전사",
+  "conversation_recording_destinationOnDevice": "기기에서",
+  "conversation_recording_destinationHome": "홈 시스템"
 }

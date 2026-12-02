@@ -109,6 +109,22 @@ class LibraryController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sets where a private recording is transcribed (Phase 3): the
+  /// phone itself, or the home rig via the Drive drop. Only read
+  /// while the private mark is on; changing it under a recording that
+  /// is not private changes nothing until the mark is set.
+  Future<void> setRecordingPrivateDestination(
+    String conversationId,
+    PrivateDestination destination,
+  ) async {
+    final recording = _recordingsByConversation[conversationId];
+    if (recording == null) return;
+    await RecordingRepo(await _database())
+        .setPrivateDestination(recording.id, destination);
+    recording.privateDestination = destination;
+    notifyListeners();
+  }
+
   List<Memory> _memories = [];
   List<Memory> get memories => _memories;
 

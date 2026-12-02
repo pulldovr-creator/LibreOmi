@@ -10,13 +10,22 @@
 /// * Held recordings are never sent, full stop. The store's drainable
 ///   set already excludes them, and [processRecording] checks again —
 ///   the rule is important enough to hold in both places.
-/// * A recording marked private is never uploaded: it routes to the
-///   on-device backend whatever the other rules say.
+/// * A recording marked private is never uploaded to a cloud: it
+///   routes to a non-cloud destination instead — the on-device
+///   backend, or (Phase 3) the home rig via the Drive drop when the
+///   recording's private destination is home and the home system is
+///   configured. Unconfigured home falls back to on-device: the
+///   mark's promise is "never cloud", not "home or nothing".
 /// * Otherwise the split route applies: kept recordings go to the
 ///   dedicated transcription model, everything else to the Batch API's
 ///   general model — but only when a Gemini key is set. With no key,
 ///   everything routes on-device, so capture and transcription keep
 ///   working with no key at all.
+/// * The home route is asynchronous in a way the others are not: a
+///   drain uploads the recording and the row stays `transcribing`
+///   until a later drain's results poll ingests what the rig wrote
+///   back. The home coordinator owns that half; the router owns the
+///   states around both halves, like every other route.
 /// * A failed pass leaves the recording `failed` with its reason and
 ///   an incremented attempt count, for the *next* drain window. There
 ///   is no retry loop inside a pass, and at the attempt cap the store
@@ -36,6 +45,7 @@ import '../core/log.dart';
 import '../core/models.dart';
 import '../transcription/transcriber.dart';
 import 'conversation_finalizer.dart';
+import 'home_transcription.dart';
 import 'recording_store.dart';
 import 'sdcard_import.dart';
 
@@ -51,11 +61,19 @@ enum TranscriptionRoute {
 
   /// The Batch API's general model (everything else).
   geminiBatch,
+
+  /// The home rig, via the Drive drop (Phase 3): a private recording
+  /// whose destination is home. Not a [FileTranscriber] route — the
+  /// pass is an upload now and a result in a later drain — so the
+  /// router hands these to the home coordinator instead of the
+  /// backend factory.
+  home,
 }
 
 /// The pure routing decision, split out so the rules are testable
-/// without a drain: private beats everything, no key means on-device,
-/// and with a key the kept mark picks the accurate model.
+/// without a drain: private beats everything (to its chosen non-cloud
+/// destination), no key means on-device, and with a key the kept mark
+/// picks the accurate model.
 ///
 /// Held is deliberately not decided here: a held recording is filtered
 /// out before routing (the store's drainable set, and the guard in
@@ -64,8 +82,15 @@ enum TranscriptionRoute {
 TranscriptionRoute routeForRecording(
   Recording recording, {
   required bool hasGeminiKey,
+  bool homeConfigured = false,
 }) {
-  if (recording.isPrivate) return TranscriptionRoute.onDevice;
+  if (recording.isPrivate) {
+    if (recording.privateDestination == PrivateDestination.home &&
+        homeConfigured) {
+      return TranscriptionRoute.home;
+    }
+    return TranscriptionRoute.onDevice;
+  }
   if (!hasGeminiKey) return TranscriptionRoute.onDevice;
   return recording.isKept
       ? TranscriptionRoute.geminiTranscribe
@@ -102,6 +127,8 @@ class TranscriptionRouter {
     required Future<Directory> Function() temporaryDirectory,
     Stream<Object?>? networkRestored,
     FrameDecoder? opusDecoder,
+    HomeTranscriptionCoordinator? homeCoordinator,
+    bool Function()? homeConfigured,
     this.pollInterval = const Duration(minutes: 5),
     this.maxAttempts = transcriptionRouterMaxAttempts,
   })  : _store = store,
@@ -111,7 +138,9 @@ class TranscriptionRouter {
         _drainConditionsMet = drainConditionsMet,
         _temporaryDirectory = temporaryDirectory,
         _networkRestored = networkRestored,
-        _opusDecoder = opusDecoder;
+        _opusDecoder = opusDecoder,
+        _homeCoordinator = homeCoordinator,
+        _homeConfigured = homeConfigured ?? (() => false);
 
   final RecordingStore _store;
   final ConversationFinalizer _finalizer;
@@ -125,6 +154,16 @@ class TranscriptionRouter {
   /// library is unavailable under `flutter test`), the same seam the
   /// importer itself exposes. Null in production.
   final FrameDecoder? _opusDecoder;
+
+  /// The home route's coordinator (Phase 3), or null when no home
+  /// system is wired — home-destined recordings then fall back to the
+  /// on-device backend, never to a cloud.
+  final HomeTranscriptionCoordinator? _homeCoordinator;
+
+  /// Whether the home system is configured (recipient key + both
+  /// Drive folders) at the moment of asking. Behind a provider
+  /// because setup can complete while this router lives.
+  final bool Function() _homeConfigured;
 
   /// How often a running router looks for drainable recordings. Five
   /// minutes is deliberately unhurried: drains are background work,
@@ -186,6 +225,18 @@ class TranscriptionRouter {
         await processRecording(recording);
         attempted++;
       }
+      // The home results poll rides the same pass and the same
+      // conditions: it is Drive traffic too, and polling anywhere
+      // else would need its own scheduler. A poll failure is logged
+      // and swallowed — it must never fail the drain that carried it.
+      final coordinator = _homeCoordinator;
+      if (coordinator != null) {
+        try {
+          await coordinator.pollResults(maxAttempts: maxAttempts);
+        } catch (e) {
+          _log.d('home results poll failed: $e');
+        }
+      }
     } catch (e) {
       _log.d('drain pass failed: $e');
     } finally {
@@ -204,11 +255,22 @@ class TranscriptionRouter {
   /// responsible for the held gate: this method is never the place a
   /// held recording gets processed, because the manual path refuses
   /// held recordings before it asks for a backend.
+  ///
+  /// The home route has no backend to build: its answer comes back in
+  /// a later drain, which is not "transcribe now". A manual transcribe
+  /// of a home-destined recording therefore runs on-device — asking
+  /// for it now means wanting it now, and the private mark's promise
+  /// is only "never cloud", which on-device keeps.
   FileTranscriber backendFor(Recording recording) {
-    return _backendFactory(
+    var route = routeForRecording(
       recording,
-      routeForRecording(recording, hasGeminiKey: _hasGeminiKey()),
+      hasGeminiKey: _hasGeminiKey(),
+      homeConfigured: _homeConfigured(),
     );
+    if (route == TranscriptionRoute.home) {
+      route = TranscriptionRoute.onDevice;
+    }
+    return _backendFactory(recording, route);
   }
 
   /// Transcribes one stored recording through its route, advancing
@@ -224,17 +286,43 @@ class TranscriptionRouter {
   /// A held recording returns immediately, unsent and untouched — the
   /// second hold on the never-send rule, behind the store's drainable
   /// filter.
+  ///
+  /// A home-routed recording takes the coordinator branch instead of
+  /// the importer: the pass uploads it (egress-logged first) and the
+  /// row stays `transcribing` — the drain's results poll is what
+  /// finishes it, in this drain or a later one. An upload failure is a
+  /// failure like any other: reason kept, attempt counted.
   Future<void> processRecording(Recording recording) async {
     if (recording.isHeld) return;
     final route = routeForRecording(
       recording,
       hasGeminiKey: _hasGeminiKey(),
+      homeConfigured: _homeConfigured(),
     );
+    if (route == TranscriptionRoute.home) {
+      final coordinator = _homeCoordinator;
+      if (coordinator != null) {
+        await _store.markTranscribing(recording.id);
+        try {
+          await coordinator.uploadRecording(recording);
+        } catch (e) {
+          await _store.markFailed(
+            recording.id,
+            e.toString(),
+            attempts: recording.attempts + 1,
+          );
+        }
+        return;
+      }
+    }
+    final backendRoute = route == TranscriptionRoute.home
+        ? TranscriptionRoute.onDevice
+        : route;
     String? conversationId;
     final decoder = _opusDecoder;
     final importer = SdCardImporter(
       finalizer: _finalizer,
-      transcriberFactory: () => _backendFactory(recording, route),
+      transcriberFactory: () => _backendFactory(recording, backendRoute),
       temporaryDirectory: _temporaryDirectory,
       opusDecoder: decoder ?? decodeOpusFrames,
       onConversationCreated: (id) => conversationId = id,

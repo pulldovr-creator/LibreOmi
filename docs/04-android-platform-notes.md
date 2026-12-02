@@ -441,6 +441,36 @@ process that died without stopping it.
   loop. One known limitation: a batch job that outlives a pass's bounded wait
   (~10 min) fails the pass, and the retry starts a *new* job, because the job's
   operation name is not persisted anywhere yet.
+- Home route (Phase 3): a private recording's destination — the Phase 2 toggle grown
+  into a choice — can be the home rig instead of the phone. Schema v9 adds
+  `recordings.private_route` (`on_device` / `home`, default `on_device`) and
+  `recordings.home_uploaded_at`. The route is asynchronous where the others are
+  not: `session/home_transcription.dart`'s coordinator uploads during one drain
+  window and the transcript arrives in a later one, with the row (its
+  `home_uploaded_at` stamp above all) carrying the state between them. The upload
+  is the stored framed-Opus file **as stored** — the one route where framed Opus
+  does leave the phone, because the home side decodes it — encrypted first with
+  age (dartage, pure Dart) to the rig's X25519 recipient: the phone holds only the
+  public key (a plain preference, not a secret), the identity exists only on the
+  rig, and Drive holds only ciphertext. Transport is a Drive drop folder
+  (`LibreOmi Drop` / `LibreOmi Results`), all of it behind the single
+  `services/drive_drop_client.dart` adapter (google_sign_in 7.x + Drive v3 REST,
+  `drive.file` scope — the folders are app-created, so the narrow scope covers
+  the mailbox). Uploads follow the same rules as every send: drain conditions
+  (Wi-Fi or charging), and an egress row (destination `drive-drop`) written
+  **before** each file moves. Results return as JSON in the one output shape;
+  the phone ingests them through the same finalizer path as an SD-card import,
+  then deletes the results files it consumed — the drop files are the rig's to
+  clean, under its own rule (outcome uploaded ⇒ pair deleted). Home is reached
+  only through the private mark: unconfigured home falls back to on-device,
+  because the mark's promise is "never cloud", not "home or nothing"; a manual
+  "transcribe now" of a home-destined recording also runs on-device. The rig
+  side lives in `home-pipeline/` in this repo (rclone pull, age decrypt, framed-
+  Opus decode via an Ogg mux + ffmpeg, faster-whisper, results/status write-back).
+  Not yet live-verified: the Drive sign-in shape on a real phone (SPEC §7's open
+  unknown — the Android OAuth client registration is a console step, and whether
+  a personal account grants `drive.file` to this unverified app is decidable
+  only on device) and dartage↔age-CLI interop on a real encrypted upload.
 - STT models: `getApplicationSupportDirectory()/models/<ModelSpec.id>/`, installed by
   `lib/transcription/model_store.dart` (LO-40), whose catalog of installable models is
   `lib/transcription/model_catalog.dart`. An install downloads the model's `.tar.bz2` into a
@@ -484,6 +514,12 @@ process that died without stopping it.
 - `lib/services/secret_store.dart` puts a three-method `SecretStore` interface
   (`read`/`write`/`delete`) in front of the plugin so tests can run against
   `InMemorySecretStore` without a plugin channel.
+- The home system's values (Phase 3) are deliberately **not** in the secret
+  store: the rig's age recipient is a public key, and the two Drive folder ids
+  are locators inside the user's own account, so `home_recipient_public_key`,
+  `drive_drop_folder_id` and `drive_results_folder_id` are plain preferences.
+  The age identity (the private half) is never on the phone at all — it exists
+  only as a file on the rig.
 - `SettingsService` keeps its synchronous getters: `init()` loads the keys into a memory
   cache, getters read the cache, setters update the cache and write through
   asynchronously. Secure-storage failures are logged and swallowed so the app still boots.

@@ -114,6 +114,17 @@ dependencies:
   file_picker: 11.0.3
   battery_plus: 7.1.2
 
+  # Google Sign-In for the Drive drop (Phase 3): the home route's only
+  # sign-in. Exact pin, like the other plugins (docs/08 §3). 7.x is the
+  # current line and its API is the instance/authorizationClient shape
+  # `services/drive_drop_client.dart` is written against.
+  google_sign_in: 7.2.0
+
+  # age file encryption for the Drive drop (Phase 3): the spec's pinned
+  # choice (SPEC §3) — pure Dart, so it carries no native-plugin pin
+  # concerns, and the home rig decrypts with the reference `age` tool.
+  dartage: 0.3.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -52,6 +52,38 @@ enum RecordingState {
       );
 }
 
+/// Where a private recording may be transcribed (Phase 3).
+///
+/// The private mark alone (Phase 2) meant "never cloud", and its only
+/// destination was the on-device backend. The home system adds the
+/// second half of the design's rule — private means on-device *or home
+/// only*, never cloud (SPEC §6, decision 6's include/exclude call) — so
+/// the mark now carries which of the two non-cloud destinations the
+/// user picked. Meaningless unless [Recording.isPrivate] is set.
+enum PrivateDestination {
+  /// Transcribed on the phone. The Phase 2 behaviour, and the default
+  /// every pre-Phase-3 row reads as.
+  onDevice,
+
+  /// Uploaded — encrypted, and logged before it leaves — to the home
+  /// rig by way of the Drive drop, and transcribed there. Only routes
+  /// home while the home system is configured; until then the router
+  /// falls back to [onDevice], because the mark's promise is "never
+  /// cloud", not "home or nothing".
+  home;
+
+  /// The value stored in `recordings.private_route`.
+  String get wireName => name;
+
+  /// Parses a stored [wireName]; anything unrecognised is treated as
+  /// [onDevice], the destination that sends nothing anywhere.
+  static PrivateDestination fromWire(String? value) =>
+      PrivateDestination.values.firstWhere(
+        (destination) => destination.name == value,
+        orElse: () => PrivateDestination.onDevice,
+      );
+}
+
 /// One stored recording: the audio file, the conversation it belongs to
 /// (once one exists), and where it is in the pipeline.
 ///
@@ -76,8 +108,10 @@ class Recording {
     this.audioDeletedAt,
     this.isHeld = false,
     this.isPrivate = false,
+    this.privateDestination = PrivateDestination.onDevice,
     this.isKept = false,
     this.attempts = 0,
+    this.homeUploadedAt,
   });
 
   final String id;
@@ -129,6 +163,11 @@ class Recording {
   /// stop processing — the recording is transcribed, just never uploaded.
   bool isPrivate;
 
+  /// Which non-cloud destination a private recording takes (Phase 3):
+  /// the phone itself, or the home rig via the Drive drop. Read by the
+  /// transcription router only when [isPrivate] is set.
+  PrivateDestination privateDestination;
+
   /// Kept recordings are the ones the user has marked as mattering, and
   /// the routing rules spend the accurate transcription model on them
   /// (SPEC §6, decision 2's split route); everything else takes the
@@ -140,6 +179,14 @@ class Recording {
   /// way the finalization queue holds a row at its cap; a successful
   /// pass resets the count to zero.
   int attempts;
+
+  /// When this recording's encrypted audio reached the Drive drop on
+  /// the home route (Phase 3), or null while it has not been uploaded.
+  /// The stamp is what makes the home pass idempotent across process
+  /// deaths: an uploaded recording is never uploaded twice — the
+  /// router polls for its result instead — and it is the query key for
+  /// the store's awaiting-results set.
+  DateTime? homeUploadedAt;
 
   bool get hasAudio => audioDeletedAt == null;
 
@@ -158,8 +205,10 @@ class Recording {
         'audio_deleted_at': audioDeletedAt?.millisecondsSinceEpoch,
         'held': isHeld ? 1 : 0,
         'private': isPrivate ? 1 : 0,
+        'private_route': privateDestination.wireName,
         'kept': isKept ? 1 : 0,
         'attempts': attempts,
+        'home_uploaded_at': homeUploadedAt?.millisecondsSinceEpoch,
       };
 
   factory Recording.fromDbRow(Map<String, dynamic> row) {
@@ -183,8 +232,14 @@ class Recording {
           : null,
       isHeld: (row['held'] as int? ?? 0) != 0,
       isPrivate: (row['private'] as int? ?? 0) != 0,
+      privateDestination:
+          PrivateDestination.fromWire(row['private_route'] as String?),
       isKept: (row['kept'] as int? ?? 0) != 0,
       attempts: row['attempts'] as int? ?? 0,
+      homeUploadedAt: row['home_uploaded_at'] != null
+          ? DateTime.fromMillisecondsSinceEpoch(
+              row['home_uploaded_at'] as int)
+          : null,
     );
   }
 }

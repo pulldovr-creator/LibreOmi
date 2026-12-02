@@ -118,7 +118,14 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
                                 Icons.lock_outline,
                                 l10n.conversation_recording_held,
                               ),
-                            if (recording.isPrivate)
+                            if (recording.isPrivate &&
+                                recording.privateDestination ==
+                                    PrivateDestination.home)
+                              _recordingFact(
+                                Icons.home_outlined,
+                                l10n.conversation_recording_privateHome,
+                              )
+                            else if (recording.isPrivate)
                               _recordingFact(
                                 Icons.cloud_off_outlined,
                                 l10n.conversation_recording_private,
@@ -173,6 +180,47 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
                                     : l10n.conversation_recording_markPrivateAction,
                               ),
                             ),
+                            // A private recording's destination (Phase
+                            // 3): on this phone, or the home rig via
+                            // the Drive drop. Shown only while the
+                            // private mark is on — it is the mark's
+                            // refinement, not a fourth mark.
+                            if (recording.isPrivate) ...[
+                              TextButton.icon(
+                                onPressed: () =>
+                                    library.setRecordingPrivateDestination(
+                                  widget.conversation.id,
+                                  PrivateDestination.onDevice,
+                                ),
+                                icon: Icon(
+                                  recording.privateDestination ==
+                                          PrivateDestination.onDevice
+                                      ? Icons.smartphone
+                                      : Icons.smartphone_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  l10n.conversation_recording_destinationOnDevice,
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () =>
+                                    library.setRecordingPrivateDestination(
+                                  widget.conversation.id,
+                                  PrivateDestination.home,
+                                ),
+                                icon: Icon(
+                                  recording.privateDestination ==
+                                          PrivateDestination.home
+                                      ? Icons.home
+                                      : Icons.home_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  l10n.conversation_recording_destinationHome,
+                                ),
+                              ),
+                            ],
                             TextButton.icon(
                               onPressed: () => library.setRecordingKept(
                                 widget.conversation.id,

@@ -126,6 +126,21 @@ class RecordingRepo {
     );
   }
 
+  /// Sets a private recording's destination (Phase 3): on-device, or
+  /// the home rig via the Drive drop. The router reads it alongside
+  /// the private mark when it picks a route.
+  Future<void> setPrivateDestination(
+    String id,
+    PrivateDestination destination,
+  ) async {
+    await _db.update(
+      'recordings',
+      {'private_route': destination.wireName},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   /// Marks a recording kept (the accurate-model route) or clears the
   /// mark.
   Future<void> setKept(String id, bool kept) async {
@@ -135,6 +150,34 @@ class RecordingRepo {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  /// Stamps when a recording's encrypted audio reached the Drive drop
+  /// (Phase 3). The stamp is the home pass's idempotence key: a
+  /// stamped recording is polled for its result, never re-uploaded.
+  Future<void> markHomeUploaded(String id, DateTime at) async {
+    await _db.update(
+      'recordings',
+      {'home_uploaded_at': at.millisecondsSinceEpoch},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// The recordings whose home transcription is still outstanding:
+  /// uploaded to the drop, not done, not held, and under the router's
+  /// consecutive-failure cap. Oldest first, like the drainable set.
+  Future<List<Recording>> awaitingHomeResults({
+    required int maxAttempts,
+  }) async {
+    final rows = await _db.query(
+      'recordings',
+      where: 'home_uploaded_at IS NOT NULL AND state != ? AND held = 0 '
+          'AND attempts < ?',
+      whereArgs: [RecordingState.done.wireName, maxAttempts],
+      orderBy: 'recorded_at ASC',
+    );
+    return rows.map(Recording.fromDbRow).toList();
   }
 
   /// Records that the retention sweep deleted the audio file at [at]. The

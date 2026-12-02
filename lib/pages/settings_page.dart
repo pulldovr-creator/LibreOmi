@@ -17,6 +17,7 @@ import '../device/omi_device.dart';
 import '../services/llm_endpoint.dart';
 import '../services/openai_service.dart';
 import '../services/settings_service.dart';
+import '../services/drive_drop_client.dart';
 import '../transcription/model_catalog.dart';
 import '../platform/battery_optimization.dart';
 import '../platform/battery_optimization_gateway.dart';
@@ -52,6 +53,7 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final _geminiController = TextEditingController();
+  final _homeKeyController = TextEditingController();
   final _openaiController = TextEditingController();
   final _llmBaseUrlController = TextEditingController();
   final _newModelController = TextEditingController();
@@ -61,6 +63,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool _testingLlmConnection = false;
   LlmConnectionResult? _llmConnectionResult;
+
+  /// True while the home-system connect (Drive sign-in + folder
+  /// setup) is running; the button disables itself meanwhile.
+  bool _connectingHome = false;
 
   late final BatteryOptimization _batteryOptimization;
   bool? _isIgnoringBatteryOptimization;
@@ -76,6 +82,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     _geminiController.text = SettingsService.geminiApiKey;
+    _homeKeyController.text = SettingsService.homeRecipientPublicKey;
     _openaiController.text = SettingsService.openaiApiKey;
     _llmBaseUrlController.text = SettingsService.llmBaseUrl;
     _batteryOptimization =
@@ -518,6 +525,51 @@ class _SettingsPageState extends State<SettingsPage> {
                   Text(
                     l10n.settings_gemini_hint,
                     style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.5), fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // Home system (Phase 3): the Drive drop and the home rig.
+          // The public key is pasted from the rig; the connect button
+          // is the one interactive Drive sign-in in the app.
+          _buildSectionHeader(l10n.settings_home_header),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: _homeKeyController,
+                    decoration: InputDecoration(
+                      labelText: l10n.settings_home_publicKeyLabel,
+                    ),
+                    onChanged: (value) {
+                      SettingsService.homeRecipientPublicKey = value;
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n.settings_home_hint,
+                    style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.5), fontSize: 12),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    SettingsService.driveDropFolderId.isNotEmpty &&
+                            SettingsService.driveResultsFolderId.isNotEmpty
+                        ? l10n.settings_home_foldersReady
+                        : l10n.settings_home_foldersMissing,
+                    style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.5), fontSize: 12),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _connectingHome ? null : _connectHomeSystem,
+                    icon: const Icon(Icons.cloud_outlined, size: 18),
+                    label: Text(l10n.settings_home_connectAction),
                   ),
                 ],
               ),
@@ -1142,9 +1194,13 @@ class _SettingsPageState extends State<SettingsPage> {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text(
-                    SettingsService.hasGeminiKey
-                        ? l10n.settings_privacy_routeGeminiSubtitle
-                        : l10n.settings_privacy_routeOnDeviceSubtitle,
+                    SettingsService.homeConfigured
+                        ? (SettingsService.hasGeminiKey
+                            ? l10n.settings_privacy_routeHomeGeminiSubtitle
+                            : l10n.settings_privacy_routeHomeOnDeviceSubtitle)
+                        : (SettingsService.hasGeminiKey
+                            ? l10n.settings_privacy_routeGeminiSubtitle
+                            : l10n.settings_privacy_routeOnDeviceSubtitle),
                     style: TextStyle(
                       color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                       fontSize: 13,
@@ -1477,11 +1533,43 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void dispose() {
     _geminiController.dispose();
+    _homeKeyController.dispose();
     _openaiController.dispose();
     _llmBaseUrlController.dispose();
     _newModelController.dispose();
     _newPricedModelController.dispose();
     super.dispose();
+  }
+
+  /// The home-system connect (Phase 3): interactive Drive sign-in,
+  /// the `drive.file` grant, and the drop/results folder setup, in
+  /// one act — the only place in the app allowed to prompt. The
+  /// router's background uploads reuse the grant silently and fail
+  /// with a reason pointing back here when it is missing. Errors are
+  /// shown verbatim: on a first live run they are the diagnostic.
+  Future<void> _connectHomeSystem() async {
+    final l10n = L10n.of(context);
+    setState(() => _connectingHome = true);
+    try {
+      final client = GoogleDriveDropClient();
+      await client.connect();
+      final folders = await client.ensureHomeFolders();
+      SettingsService.driveDropFolderId = folders.dropFolderId;
+      SettingsService.driveResultsFolderId = folders.resultsFolderId;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.settings_home_connected)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.settings_home_connectFailed(e.toString())),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _connectingHome = false);
+    }
   }
 
   /// The retention picker (SPEC §6, decision 8): a fixed set of periods

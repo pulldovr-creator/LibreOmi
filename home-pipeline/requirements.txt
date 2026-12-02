@@ -1,0 +1,6 @@
+# The transcription engine. Everything else is the Python standard
+# library plus the ffmpeg and age command-line tools.
+faster-whisper>=1.0
+
+# Optional, only for diarization = "pyannote" in the config:
+# pyannote.audio>=3.1

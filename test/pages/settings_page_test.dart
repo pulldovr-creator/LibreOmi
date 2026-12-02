@@ -172,6 +172,18 @@ void main() {
     expect(routeTitle, findsOneWidget);
     expect(find.textContaining('On-device only'), findsOneWidget);
 
+    // Scroll to the Gemini card before looking for its field: the
+    // page builds lazily, and the 'API Key' label is shared with the
+    // LLM card, so the finder only resolves to the Gemini field
+    // while that card is the one built. (Phase 3's home card changed
+    // the page's scroll geometry and exposed that this step was
+    // previously passing on scroll position alone.)
+    await tester.scrollUntilVisible(
+      find.text('GEMINI API KEY'),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     final keyField = find.widgetWithText(TextField, 'API Key');
     // Two key fields share the label (Gemini and LLM); the Gemini one
     // is the first in the page's order.

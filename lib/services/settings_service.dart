@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/models/quiet_window.dart';
 import '../transcription/model_catalog.dart';
 import 'llm_endpoint.dart' as llm_endpoint;
 import 'secret_store.dart';
@@ -306,6 +307,54 @@ class SettingsService {
   // iCloud backup
   static bool get icloudBackupEnabled => prefs.getBool('icloud_backup_enabled') ?? false;
   static set icloudBackupEnabled(bool value) => prefs.setBool('icloud_backup_enabled', value);
+
+  /// Default for [audioRetentionDays]: the design's proposal, confirmed
+  /// as the default (not a hardline value) in SPEC §6, decision 8.
+  static const int defaultAudioRetentionDays = 30;
+
+  /// How long raw audio is kept after its transcription completes, in
+  /// days (SPEC §6, decision 8 — a setting, not a constant). The
+  /// recording store's retention sweep counts from the transcription,
+  /// never from the recording, and held recordings are exempt. `0` means
+  /// keep forever. Transcripts and the egress log are kept regardless.
+  static int get audioRetentionDays =>
+      prefs.getInt('audio_retention_days') ?? defaultAudioRetentionDays;
+  static set audioRetentionDays(int value) =>
+      prefs.setInt('audio_retention_days', value);
+
+  static const String _quietWindowsKey = 'quiet_windows';
+
+  /// The user's quiet windows (SPEC §6, decision 5): recurring weekly
+  /// spans during which recorded audio is held on the phone, unsent,
+  /// for review. Edited in Settings > Privacy; the recording store
+  /// consults the list when a recording arrives and marks it held when
+  /// its own timestamp falls inside an enabled window.
+  ///
+  /// Stored as one JSON list. Defensive on read, like [llmCustomModels]:
+  /// malformed JSON yields an empty list and a malformed entry is
+  /// dropped, so a corrupted preference can never hold — or fail to
+  /// hold — audio by accident.
+  static List<QuietWindow> get quietWindows {
+    final raw = prefs.getString(_quietWindowsKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      final result = <QuietWindow>[];
+      for (final item in decoded) {
+        final window = QuietWindow.fromJson(item);
+        if (window != null) result.add(window);
+      }
+      return result;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static set quietWindows(List<QuietWindow> value) => prefs.setString(
+        _quietWindowsKey,
+        jsonEncode([for (final window in value) window.toJson()]),
+      );
   
   // API Usage Tracking
   static double get deepgramMinutesUsed => prefs.getDouble('deepgram_minutes_used') ?? 0.0;

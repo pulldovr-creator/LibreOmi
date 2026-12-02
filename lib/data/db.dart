@@ -27,7 +27,10 @@ class AppDatabase {
   /// * v8 added `recordings.private` (never cloud), `recordings.kept`
   ///   (the accurate-model route) and `recordings.attempts` (the
   ///   transcription router's failure count), Phase 2.
-  static const int schemaVersion = 8;
+  /// * v9 added `recordings.private_route` (a private recording's
+  ///   destination: on-device or home) and `recordings.home_uploaded_at`
+  ///   (when the home route's Drive-drop upload landed), Phase 3.
+  static const int schemaVersion = 9;
 
   static Database? _database;
 
@@ -148,6 +151,9 @@ class AppDatabase {
     if (oldVersion < 8) {
       await _addRecordingRoutingColumns(db);
     }
+    if (oldVersion < 9) {
+      await _addRecordingHomeColumns(db);
+    }
   }
 
   /// The stored recordings of the storage-first pipeline: one row per
@@ -174,8 +180,10 @@ class AppDatabase {
         audio_deleted_at INTEGER,
         held INTEGER NOT NULL DEFAULT 0,
         private INTEGER NOT NULL DEFAULT 0,
+        private_route TEXT NOT NULL DEFAULT 'on_device',
         kept INTEGER NOT NULL DEFAULT 0,
-        attempts INTEGER NOT NULL DEFAULT 0
+        attempts INTEGER NOT NULL DEFAULT 0,
+        home_uploaded_at INTEGER
       )
     ''');
   }
@@ -199,6 +207,23 @@ class AppDatabase {
     if (!await _hasColumn(db, 'recordings', 'attempts')) {
       await db.execute(
         'ALTER TABLE recordings ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+  }
+
+  /// Adds the Phase 3 home-system columns to a `recordings` table
+  /// created by schema v7/v8. Probed first, like the v8 step, so a
+  /// replayed upgrade is harmless; every existing row reads as
+  /// destination on-device and never uploaded — the Phase 2 behaviour.
+  static Future<void> _addRecordingHomeColumns(Database db) async {
+    if (!await _hasColumn(db, 'recordings', 'private_route')) {
+      await db.execute(
+        "ALTER TABLE recordings ADD COLUMN private_route TEXT NOT NULL DEFAULT 'on_device'",
+      );
+    }
+    if (!await _hasColumn(db, 'recordings', 'home_uploaded_at')) {
+      await db.execute(
+        'ALTER TABLE recordings ADD COLUMN home_uploaded_at INTEGER',
       );
     }
   }

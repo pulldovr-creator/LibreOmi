@@ -37,12 +37,15 @@ import '../l10n/l10n.dart';
 import '../core/models.dart';
 import '../platform/background_runner.dart';
 import '../platform/background_runner_factory.dart';
+import '../services/age_encryptor.dart';
+import '../services/drive_drop_client.dart';
 import '../services/egress_logging_llm_client.dart';
 import '../services/finalization_queue.dart';
 import '../services/mic_service.dart';
 import '../services/notification_service.dart';
 import '../services/settings_service.dart';
 import '../session/conversation_finalizer.dart';
+import '../session/home_transcription.dart';
 import '../session/recording_session.dart';
 import '../session/recording_store.dart';
 import '../session/sdcard_import.dart';
@@ -111,6 +114,8 @@ class SessionController extends ChangeNotifier {
                 (results) =>
                     results.any((r) => r != ConnectivityResult.none),
               ),
+          homeCoordinator: _buildHomeCoordinator(),
+          homeConfigured: () => SettingsService.homeConfigured,
         );
     _finalizationQueue = finalizationQueue ??
         FinalizationQueue(
@@ -303,7 +308,32 @@ class SessionController extends ChangeNotifier {
           onBeforeSend: _egressLoggerFor(recording),
           displayName: 'LibreOmi recording ${recording.id}',
         );
+      case TranscriptionRoute.home:
+        // Unreachable through the router, which translates home to
+        // on-device for backend purposes (a manual "transcribe now"
+        // cannot wait for the rig) — present so the switch stays
+        // exhaustive, and on-device is the only honest meaning.
+        return _buildFileTranscriber();
     }
+  }
+
+  /// Builds the home route's coordinator (Phase 3). The settings it
+  /// reads — the rig's recipient key, the Drive folder ids — are
+  /// behind providers, so a setup completed in Settings later takes
+  /// effect without rebuilding the router. The Drive client is the
+  /// production Google one: all Drive access in the app goes through
+  /// that single adapter.
+  HomeTranscriptionCoordinator _buildHomeCoordinator() {
+    return HomeTranscriptionCoordinator(
+      store: _recordingStore,
+      client: GoogleDriveDropClient(),
+      encryptor: encryptForHomeRecipient,
+      finalizer: _finalizer,
+      sendLoggerFor: _egressLoggerFor,
+      recipientPublicKey: () => SettingsService.homeRecipientPublicKey,
+      dropFolderId: () => SettingsService.driveDropFolderId,
+      resultsFolderId: () => SettingsService.driveResultsFolderId,
+    );
   }
 
   /// The egress logger a cloud backend reports each send through,

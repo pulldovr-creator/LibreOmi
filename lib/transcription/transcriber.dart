@@ -1,5 +1,5 @@
 /// Transcriber interfaces that decouple `app_provider` from the concrete
-/// transcription services (Deepgram, Sherpa, Whisper). See
+/// transcription services (Gemini, Sherpa, Whisper). See
 /// `docs/03-architecture.md` §1 for the module layout these types live in.
 library;
 
@@ -47,13 +47,14 @@ abstract class StreamingTranscriber {
 /// A transcriber that runs over a complete recording rather than a live
 /// stream.
 ///
-/// Two implementations, chosen by the transcription-mode setting and built
-/// per import by `session/sdcard_import.dart` (LO-51):
-/// `transcription/deepgram_prerecorded.dart` uploads the WAV to Deepgram's
-/// pre-recorded endpoint, and `transcription/offline_file_transcriber.dart`
-/// decodes it on device through the Whisper worker. Both on-device settings
-/// modes resolve to the latter: a streaming model fed a whole file is less
-/// accurate than one offline decode per VAD-detected utterance.
+/// The implementations are built per recording by the transcription
+/// router's factory (Phase 2): the two Gemini routes
+/// (`gemini_transcriber.dart`, `gemini_batch_transcriber.dart`) upload
+/// the WAV to Google, and `transcription/offline_file_transcriber.dart`
+/// decodes it on device through the Whisper worker. Both on-device
+/// settings modes resolve to the latter: a streaming model fed a whole
+/// file is less accurate than one offline decode per VAD-detected
+/// utterance.
 abstract class FileTranscriber {
   /// Transcribes [wav], which must be 16 kHz mono PCM16 -- what
   /// `audio/wav.dart` writes. The file is the caller's to delete; an

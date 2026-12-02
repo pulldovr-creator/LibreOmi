@@ -13,8 +13,10 @@
 /// the row.
 ///
 /// Nothing in here ever sends anything anywhere. Transcription backends
-/// read the stored files; the router that will pick one (and write the
-/// egress log before it sends) is Phase 2.
+/// read the stored files; the router that picks one (and writes the
+/// egress log before it sends) is `session/transcription_router.dart`
+/// (Phase 2), and this class owns the candidate set it drains —
+/// [RecordingStore.drainableRecordings].
 library;
 
 import 'dart:async';
@@ -377,20 +379,30 @@ class RecordingStore implements ConversationAudioSink {
     );
   }
 
+  /// Marks a pass done. A success also clears the transcription
+  /// router's failure count — its cap counts *consecutive* failures.
   Future<void> markDone(String recordingId, {String? conversationId}) async {
     await (await _repo()).updateState(
       recordingId,
       RecordingState.done,
       transcribedAt: _clock.now(),
       conversationId: conversationId,
+      attempts: 0,
     );
   }
 
-  Future<void> markFailed(String recordingId, String error) async {
+  /// Marks a pass failed, keeping the reason. [attempts], when given,
+  /// is the router's new consecutive-failure count for the recording.
+  Future<void> markFailed(
+    String recordingId,
+    String error, {
+    int? attempts,
+  }) async {
     await (await _repo()).updateState(
       recordingId,
       RecordingState.failed,
       stateError: error,
+      attempts: attempts,
     );
   }
 
@@ -399,6 +411,52 @@ class RecordingStore implements ConversationAudioSink {
   /// (SPEC §6, decision 5).
   Future<void> setHeld(String recordingId, bool held) async {
     await (await _repo()).setHeld(recordingId, held);
+  }
+
+  /// Marks a recording private or clears the mark. A private recording
+  /// is transcribed on-device, never uploaded (the detail page's
+  /// toggle, read by the transcription router when it picks a route).
+  Future<void> setPrivate(String recordingId, bool isPrivate) async {
+    await (await _repo()).setPrivate(recordingId, isPrivate);
+  }
+
+  /// Marks a recording kept or clears the mark. A kept recording takes
+  /// the accurate-model route when the transcription router drains it
+  /// (SPEC §6, decision 2's split).
+  Future<void> setKept(String recordingId, bool kept) async {
+    await (await _repo()).setKept(recordingId, kept);
+  }
+
+  /// The recordings a transcription drain may pick up, oldest first.
+  ///
+  /// The rules live here, in one place, so the router has nothing to
+  /// re-derive: held recordings are never drained (decision 5 — they
+  /// are not sent anywhere, and draining *is* sending on the cloud
+  /// routes); a recording whose audio is gone has nothing to
+  /// transcribe; one that has failed [maxAttempts] consecutive passes
+  /// waits for a human, the way the finalization queue holds a row at
+  /// its cap. Of the rest, drained files (`captured`/`queued`) always
+  /// qualify, while a live capture qualifies only as a `failed` retry
+  /// — a live row in `queued` is mid-handoff to the session finalizer,
+  /// and the router must not race it.
+  Future<List<Recording>> drainableRecordings({
+    required int maxAttempts,
+  }) async {
+    final repo = await _repo();
+    final candidates = [
+      ...await repo.inState(RecordingState.captured),
+      ...await repo.inState(RecordingState.queued),
+      ...await repo.inState(RecordingState.failed),
+    ];
+    final eligible = candidates.where((recording) {
+      if (recording.isHeld) return false;
+      if (!recording.hasAudio) return false;
+      if (recording.attempts >= maxAttempts) return false;
+      if (recording.state == RecordingState.failed) return true;
+      return recording.source == RecordingSource.sdcard;
+    }).toList();
+    eligible.sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+    return eligible;
   }
 
   // === Startup recovery and retention ===

@@ -6,8 +6,8 @@
 /// `services/sdcard_sync_service.dart`: that service's job ends when the
 /// `.bin` is on disk, and this class takes it from there — decode, WAV,
 /// [FileTranscriber], [ConversationFinalizer]. It deliberately knows nothing
-/// about BLE, and the transcriber is injected so neither Deepgram nor the
-/// Whisper worker is reachable from a unit test.
+/// about BLE, and the transcriber is injected so neither a cloud
+/// backend nor the Whisper worker is reachable from a unit test.
 library;
 
 import 'dart:io';
@@ -78,6 +78,37 @@ List<Uint8List> readFramedPackets(Uint8List bytes) {
   }
   return frames;
 }
+
+/// Rewrites each segment's wall clock as [recordedAt] plus its
+/// transcriber-relative offset.
+///
+/// Both file transcribers time segments from the start of the *file*:
+/// a cloud API supplies only relative seconds, and the offline path's
+/// wall clock is whenever the decode happened to run. Neither is when
+/// the audio was captured, which is what History sorts and displays, so
+/// the offsets are re-anchored by whoever knows the recording's start —
+/// the SD-card importer, and the transcription router that processes
+/// stored recordings (Phase 2).
+List<TranscriptSegment> stampSegmentsWallClock(
+  List<TranscriptSegment> segments,
+  DateTime recordedAt,
+) {
+  return [
+    for (final s in segments)
+      TranscriptSegment(
+        text: s.text,
+        speakerId: s.speakerId,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        isUser: s.isUser,
+        startAt: recordedAt.add(_secondsToDuration(s.startTime)),
+        endAt: recordedAt.add(_secondsToDuration(s.endTime)),
+      ),
+  ];
+}
+
+Duration _secondsToDuration(double seconds) =>
+    Duration(microseconds: (seconds * Duration.microsecondsPerSecond).round());
 
 /// Recovers when the recording started from the name
 /// `sdcard_audio_{codec}_16000_1_{unixStart}.bin`, which
@@ -155,7 +186,22 @@ class SdCardImporter {
   /// That is not pedantry: `pages/sdcard_sync_page.dart` treats any
   /// non-throwing return as success and deletes the `.bin` afterwards, so a
   /// quiet empty result would destroy the recording while saving nothing.
-  Future<String> import(String filePath) async {
+  ///
+  /// [recordedAt], when given, is the recording's start as the caller
+  /// knows it (the transcription router reads it from the recording's
+  /// row): the filename's own timestamp still wins when it has one,
+  /// because for a pendant file the name *is* the recording's metadata,
+  /// but a stored live capture's filename carries no timestamp and its
+  /// file mtime is when the capture *ended*. [conversationId], when
+  /// given, is the conversation the transcript belongs to — a retry of
+  /// a conversation that already exists replaces its segments (the
+  /// finalizer saves with replace) instead of duplicating it in
+  /// History.
+  Future<String> import(
+    String filePath, {
+    DateTime? recordedAt,
+    String? conversationId,
+  }) async {
     final file = File(filePath);
     if (!await file.exists()) {
       throw SdCardImportException('Audio file not found: $filePath');
@@ -171,7 +217,8 @@ class SdCardImporter {
       throw SdCardImportException('Decoded no audio from $filePath');
     }
 
-    final recordedAt = recordingStartFromFileName(filePath) ??
+    final recordedAtResolved = recordingStartFromFileName(filePath) ??
+        recordedAt ??
         (await file.stat()).modified;
 
     final tempDir = await _temporaryDirectory();
@@ -194,7 +241,7 @@ class SdCardImporter {
       }
     }
 
-    final stamped = _stampWallClock(segments, recordedAt);
+    final stamped = stampSegmentsWallClock(segments, recordedAtResolved);
     final transcript =
         stamped.map((s) => s.text.trim()).where((t) => t.isNotEmpty).join(' ');
     if (transcript.isEmpty) {
@@ -202,8 +249,8 @@ class SdCardImporter {
     }
 
     final conversation = Conversation(
-      id: _ids.newId(),
-      createdAt: recordedAt,
+      id: conversationId ?? _ids.newId(),
+      createdAt: recordedAtResolved,
       title: sdCardConversationTitle,
       segments: stamped,
     );
@@ -232,32 +279,4 @@ class SdCardImporter {
     );
   }
 
-  /// Rewrites each segment's wall clock as [recordedAt] plus its
-  /// transcriber-relative offset.
-  ///
-  /// Both transcribers time segments from the start of the *file*: Deepgram
-  /// supplies only relative seconds, and the offline path's wall clock is
-  /// whenever the decode happened to run. Neither is when the audio was
-  /// captured, which is what History sorts and displays, so the offsets are
-  /// re-anchored here — the one place that knows the recording's start.
-  List<TranscriptSegment> _stampWallClock(
-    List<TranscriptSegment> segments,
-    DateTime recordedAt,
-  ) {
-    return [
-      for (final s in segments)
-        TranscriptSegment(
-          text: s.text,
-          speakerId: s.speakerId,
-          startTime: s.startTime,
-          endTime: s.endTime,
-          isUser: s.isUser,
-          startAt: recordedAt.add(_secondsToDuration(s.startTime)),
-          endAt: recordedAt.add(_secondsToDuration(s.endTime)),
-        ),
-    ];
-  }
-
-  static Duration _secondsToDuration(double seconds) =>
-      Duration(microseconds: (seconds * Duration.microsecondsPerSecond).round());
 }

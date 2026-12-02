@@ -10,7 +10,7 @@ class TranscriptSegment {
   final bool isUser;
 
   /// Wall-clock start/end of this segment, in addition to the
-  /// Deepgram-relative seconds above. Optional: null when the source of
+  /// file-relative seconds above. Optional: null when the source of
   /// this segment did not supply a wall-clock timestamp.
   ///
   /// Serialized as milliseconds since epoch, so a round trip through JSON

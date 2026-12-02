@@ -17,6 +17,7 @@ import '../intelligence/llm_client.dart';
 import '../intelligence/openai_client.dart';
 import '../l10n/l10n.dart';
 import '../core/models.dart';
+import '../services/egress_logging_llm_client.dart';
 import '../services/settings_service.dart';
 import '../session/recording_session.dart' show AiAnswer;
 import 'library_controller.dart';
@@ -40,9 +41,12 @@ class ChatController extends ChangeNotifier {
   /// able to swap the client out from under a chat request that is between
   /// its own assignment and its use, and the key and model can change in
   /// settings between a conversation being queued and being retried.
-  static LlmClient _defaultLlmClient() => OpenAiClient.fromApiKey(
-        apiKey: SettingsService.openaiApiKey,
-        model: SettingsService.openaiModel,
+  static LlmClient _defaultLlmClient() => EgressLoggingLlmClient(
+        inner: OpenAiClient.fromApiKey(
+          apiKey: SettingsService.openaiApiKey,
+          model: SettingsService.openaiModel,
+        ),
+        egressRepo: egressRepoProviderOver(AppDatabase.instance),
       );
 
   List<ChatMessage> _chatMessages = [];

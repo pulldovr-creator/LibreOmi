@@ -75,6 +75,9 @@ class Recording {
     this.transcribedAt,
     this.audioDeletedAt,
     this.isHeld = false,
+    this.isPrivate = false,
+    this.isKept = false,
+    this.attempts = 0,
   });
 
   final String id;
@@ -119,6 +122,25 @@ class Recording {
   /// already honoured by the retention sweep.
   bool isHeld;
 
+  /// Private audio is never sent to a cloud backend (SPEC §6, decision
+  /// 6's include/exclude call, made per recording): the transcription
+  /// router sends it to the on-device backend instead, whatever the
+  /// routing rules say for everything else. Unlike [isHeld] it does not
+  /// stop processing — the recording is transcribed, just never uploaded.
+  bool isPrivate;
+
+  /// Kept recordings are the ones the user has marked as mattering, and
+  /// the routing rules spend the accurate transcription model on them
+  /// (SPEC §6, decision 2's split route); everything else takes the
+  /// cheap batch route.
+  bool isKept;
+
+  /// How many consecutive router passes have failed on this recording.
+  /// The router stops picking a recording up at its attempt cap, the
+  /// way the finalization queue holds a row at its cap; a successful
+  /// pass resets the count to zero.
+  int attempts;
+
   bool get hasAudio => audioDeletedAt == null;
 
   Map<String, dynamic> toDbRow() => {
@@ -135,6 +157,9 @@ class Recording {
         'transcribed_at': transcribedAt?.millisecondsSinceEpoch,
         'audio_deleted_at': audioDeletedAt?.millisecondsSinceEpoch,
         'held': isHeld ? 1 : 0,
+        'private': isPrivate ? 1 : 0,
+        'kept': isKept ? 1 : 0,
+        'attempts': attempts,
       };
 
   factory Recording.fromDbRow(Map<String, dynamic> row) {
@@ -157,6 +182,9 @@ class Recording {
           ? DateTime.fromMillisecondsSinceEpoch(row['audio_deleted_at'] as int)
           : null,
       isHeld: (row['held'] as int? ?? 0) != 0,
+      isPrivate: (row['private'] as int? ?? 0) != 0,
+      isKept: (row['kept'] as int? ?? 0) != 0,
+      attempts: row['attempts'] as int? ?? 0,
     );
   }
 }

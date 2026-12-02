@@ -64,14 +64,6 @@
   "@settings_transcription_header": {
     "description": "Section header for the transcription-mode picker"
   },
-  "settings_transcription_cloudTitle": "Cloud (Deepgram)",
-  "@settings_transcription_cloudTitle": {
-    "description": "Radio option: cloud transcription via Deepgram"
-  },
-  "settings_transcription_cloudSubtitle": "Best quality, requires API key",
-  "@settings_transcription_cloudSubtitle": {
-    "description": "Subtitle of the cloud (Deepgram) transcription option"
-  },
   "settings_transcription_localTitle": "Local (offline model)",
   "@settings_transcription_localTitle": {
     "description": "Radio option: on-device transcription using an offline model"
@@ -144,21 +136,17 @@
   "@common_permissionsPrivacyLabel": {
     "description": "Label for the entry point into the permissions & privacy rationale screen, used both as a Settings row title and a Home app-bar tooltip"
   },
-  "settings_deepgram_header": "Deepgram API Key",
-  "@settings_deepgram_header": {
-    "description": "Section header for the Deepgram API key card"
+  "settings_gemini_header": "Gemini API Key",
+  "@settings_gemini_header": {
+    "description": "Section header for the Gemini API key card"
   },
-  "settings_deepgram_getKeyHint": "Get from console.deepgram.com",
-  "@settings_deepgram_getKeyHint": {
-    "description": "Hint telling the user where to obtain a Deepgram API key"
+  "settings_gemini_getKeyHint": "Get from aistudio.google.com",
+  "@settings_gemini_getKeyHint": {
+    "description": "Hint telling the user where to obtain a Gemini API key"
   },
-  "settings_deepgram_modelLabel": "Model",
-  "@settings_deepgram_modelLabel": {
-    "description": "Label of the Deepgram streaming-model dropdown"
-  },
-  "settings_deepgram_modelHint": "Streaming model used for live transcription",
-  "@settings_deepgram_modelHint": {
-    "description": "Hint under the Deepgram model dropdown"
+  "settings_gemini_hint": "Used to transcribe stored recordings when the phone is on Wi-Fi or charging. Kept conversations use the accurate transcription model; everything else uses the cheaper batch model. Recordings marked private are never sent, and with no key everything is transcribed on this phone.",
+  "@settings_gemini_hint": {
+    "description": "Explanation under the Gemini API key field of the split route and the no-key fallback"
   },
   "settings_llm_header": "LLM",
   "@settings_llm_header": {
@@ -1062,7 +1050,7 @@
   "@permissionsRationale_whereGoesHeader": {
     "description": "Play Store prominent-disclosure screen: section header. Wording is pinned to docs/08-dev-workflow.md §8 and must not be reworded."
   },
-  "permissionsRationale_whereGoesBody": "There is no LibreOmi server and no account. Speech is transcribed either entirely on your phone (on-device model) or, if you enter a Deepgram API key, by sending audio to Deepgram. Conversation text is sent to the LLM endpoint you configure only when you supply a key for it. With no keys entered, no capture is sent to any service.",
+  "permissionsRationale_whereGoesBody": "There is no LibreOmi server and no account. Live transcription happens entirely on your phone. Stored recordings are also transcribed on your phone unless you enter a Gemini API key, in which case recordings are sent to Gemini for transcription — never live audio, and every send is written to the egress log first. Conversation text is sent to the LLM endpoint you configure only when you supply a key for it. With no keys entered, no capture is sent to any service.",
   "@permissionsRationale_whereGoesBody": {
     "description": "Play Store prominent-disclosure screen: where captured data is sent. Wording is pinned to docs/08-dev-workflow.md §8 and must not be reworded."
   },
@@ -1254,15 +1242,6 @@
   "@stats_resetButton": {
     "description": "Short button that resets usage/cost tracking, used both on the API-costs card and inside the reset-all confirmation dialog"
   },
-  "stats_deepgramLabel": "Deepgram ({minutes} min)",
-  "@stats_deepgramLabel": {
-    "description": "Detail row label: estimated Deepgram transcription cost, with minutes used",
-    "placeholders": {
-      "minutes": {
-        "type": "String"
-      }
-    }
-  },
   "stats_llmLabel": "LLM ({tokens} tokens)",
   "@stats_llmLabel": {
     "description": "Detail row label: estimated LLM cost, with tokens used",
@@ -1297,7 +1276,7 @@
   "@stats_resetAllTitle": {
     "description": "Title of the confirmation dialog for resetting every usage statistic"
   },
-  "stats_resetAllConfirm": "This will reset all API usage tracking (Deepgram minutes, OpenAI tokens, and estimated costs). This cannot be undone.",
+  "stats_resetAllConfirm": "This will reset all API usage tracking (OpenAI tokens and estimated costs). This cannot be undone.",
   "@stats_resetAllConfirm": {
     "description": "Body of the confirmation dialog for resetting every usage statistic"
   },
@@ -2047,14 +2026,6 @@
   "@sessionController_micPermissionDeniedError": {
     "description": "Error shown when starting a phone-microphone recording session without microphone permission"
   },
-  "sessionController_deepgramKeyMissingError": "Please configure Deepgram API key in settings or switch to local transcription",
-  "@sessionController_deepgramKeyMissingError": {
-    "description": "Error shown when starting a cloud-transcription session with no Deepgram API key configured"
-  },
-  "sessionController_deepgramKeyNotConfiguredError": "Deepgram API key not configured",
-  "@sessionController_deepgramKeyNotConfiguredError": {
-    "description": "Error shown when importing a synced SD-card recording with cloud transcription and no Deepgram API key configured"
-  },
   "sessionController_recordingHeldError": "This recording is held on this phone. Release the hold before processing it.",
   "@sessionController_recordingHeldError": {
     "description": "Error shown when processing a synced recording that is held (quiet window or manual hold)"
@@ -2193,6 +2164,18 @@
   "@settings_privacy_quietWindowsSubtitle": {
     "description": "Subtitle of the quiet windows row in Settings > Privacy"
   },
+  "settings_privacy_routeTitle": "Transcription route",
+  "@settings_privacy_routeTitle": {
+    "description": "Title of the transcription route summary row in Settings > Privacy"
+  },
+  "settings_privacy_routeGeminiSubtitle": "Gemini: kept conversations use the accurate model, the rest use the batch model. Private recordings always stay on-device.",
+  "@settings_privacy_routeGeminiSubtitle": {
+    "description": "Subtitle of the route row when a Gemini key is set: the split route in force"
+  },
+  "settings_privacy_routeOnDeviceSubtitle": "On-device only — no Gemini key is set, so recordings are transcribed on this phone.",
+  "@settings_privacy_routeOnDeviceSubtitle": {
+    "description": "Subtitle of the route row when no Gemini key is set"
+  },
   "quietWindows_title": "Quiet windows",
   "@quietWindows_title": {
     "description": "App bar title of the quiet windows settings page"
@@ -2280,6 +2263,30 @@
   "conversation_recording_releaseAction": "Release hold",
   "@conversation_recording_releaseAction": {
     "description": "Button on the conversation detail page that releases a recording's hold"
+  },
+  "conversation_recording_private": "Private — never uploaded",
+  "@conversation_recording_private": {
+    "description": "Note on a conversation whose recording is marked private: transcribed on-device only"
+  },
+  "conversation_recording_kept": "Kept",
+  "@conversation_recording_kept": {
+    "description": "Note on a conversation whose recording is marked kept: it takes the accurate transcription route"
+  },
+  "conversation_recording_markPrivateAction": "Mark private",
+  "@conversation_recording_markPrivateAction": {
+    "description": "Button on the conversation detail page that marks the recording private (never uploaded)"
+  },
+  "conversation_recording_unmarkPrivateAction": "Allow cloud transcription",
+  "@conversation_recording_unmarkPrivateAction": {
+    "description": "Button on the conversation detail page that clears the recording's private mark"
+  },
+  "conversation_recording_markKeptAction": "Mark as kept",
+  "@conversation_recording_markKeptAction": {
+    "description": "Button on the conversation detail page that marks the recording kept (accurate transcription route)"
+  },
+  "conversation_recording_unmarkKeptAction": "Unmark kept",
+  "@conversation_recording_unmarkKeptAction": {
+    "description": "Button on the conversation detail page that clears the recording's kept mark"
   },
   "conversation_recording_audioKept": "Audio kept on this phone",
   "@conversation_recording_audioKept": {

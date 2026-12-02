@@ -103,15 +103,15 @@ void main() {
   /// two-phase setup to unpick.
   Future<void> pumpSettingsPage(
     WidgetTester tester, {
-    String? storedModel,
-    String transcriptionMode = 'cloud',
+    String transcriptionMode = 'sherpa',
+    String? geminiKey,
     BatteryOptimization? batteryOptimizationOverride,
     ExactAlarm? exactAlarmOverride,
     bool? storedExactTaskReminders,
   }) async {
     // LO-40 added a "Manage models" row (and, conditionally, a hint line) to
-    // the Transcription Engine card, which pushed the Deepgram/OpenAI
-    // dropdowns just past the default 800x600 test surface's cache extent —
+    // the Transcription Engine card, which pushed the sections below it
+    // just past the default 800x600 test surface's cache extent —
     // `ListView` only inflates elements within the viewport plus a small
     // cache, so anything further down is never built at all. A taller
     // surface keeps every section reachable without a scroll in every test
@@ -123,11 +123,14 @@ void main() {
 
     SharedPreferences.setMockInitialValues(<String, Object>{
       'transcription_mode': transcriptionMode,
-      if (storedModel != null) 'deepgram_model': storedModel,
       if (storedExactTaskReminders != null)
         'exact_task_reminders': storedExactTaskReminders,
     });
-    await SettingsService.init(secretStore: InMemorySecretStore());
+    await SettingsService.init(
+      secretStore: InMemorySecretStore(
+        geminiKey == null ? const {} : {'gemini_api_key': geminiKey},
+      ),
+    );
 
     final controllers = await PageControllers.create();
     await tester.pumpWidget(
@@ -143,29 +146,70 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('shows the Deepgram model dropdown defaulting to Nova-2', (
+  testWidgets('offers no cloud mode and no Deepgram section', (
     WidgetTester tester,
   ) async {
     await pumpSettingsPage(tester);
 
+    expect(find.text('Cloud (Deepgram)'), findsNothing);
+    expect(find.text('DEEPGRAM API KEY'), findsNothing);
+  });
+
+  testWidgets('typing a Gemini key stores it, and the route row '
+      'follows it', (
+    WidgetTester tester,
+  ) async {
+    await pumpSettingsPage(tester);
+
+    // No key: the Privacy route row states the on-device route.
+    final routeTitle = find.text('Transcription route');
+    await tester.scrollUntilVisible(
+      routeTitle,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(routeTitle, findsOneWidget);
+    expect(find.textContaining('On-device only'), findsOneWidget);
+
+    final keyField = find.widgetWithText(TextField, 'API Key');
+    // Two key fields share the label (Gemini and LLM); the Gemini one
+    // is the first in the page's order.
+    await tester.ensureVisible(keyField.first);
+    await tester.pumpAndSettle();
+    await tester.enterText(keyField.first, 'gm-key-123');
+    await tester.pumpAndSettle();
+
+    expect(SettingsService.geminiApiKey, 'gm-key-123');
+    expect(SettingsService.hasGeminiKey, isTrue);
+
+    await tester.scrollUntilVisible(
+      routeTitle,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(
-      find.widgetWithText(DropdownButtonFormField<String>, 'Nova-2'),
+      find.textContaining('kept conversations use the accurate model'),
       findsOneWidget,
     );
   });
 
-  testWidgets('renders the stored model as the selected value', (
+  testWidgets('a stored Gemini key shows the split route on load', (
     WidgetTester tester,
   ) async {
-    await pumpSettingsPage(tester, storedModel: 'nova-3');
+    await pumpSettingsPage(tester, geminiKey: 'gm-stored');
 
-    expect(
-      find.widgetWithText(DropdownButtonFormField<String>, 'Nova-3'),
-      findsOneWidget,
+    final routeTitle = find.text('Transcription route');
+    await tester.scrollUntilVisible(
+      routeTitle,
+      300,
+      scrollable: find.byType(Scrollable).first,
     );
+    await tester.pumpAndSettle();
     expect(
-      find.widgetWithText(DropdownButtonFormField<String>, 'Nova-2'),
-      findsNothing,
+      find.textContaining('kept conversations use the accurate model'),
+      findsOneWidget,
     );
   });
 
@@ -184,30 +228,6 @@ void main() {
 
     expect(headerFinder, findsOneWidget);
     expect(find.text('Manage models'), findsOneWidget);
-  });
-
-  testWidgets('selecting Nova-3 updates SettingsService.deepgramModel', (
-    WidgetTester tester,
-  ) async {
-    await pumpSettingsPage(tester);
-
-    final dropdownFinder = find.widgetWithText(
-      DropdownButtonFormField<String>,
-      'Nova-2',
-    );
-    expect(dropdownFinder, findsOneWidget);
-
-    await tester.ensureVisible(dropdownFinder);
-    await tester.pumpAndSettle();
-
-    await tester.tap(dropdownFinder);
-    await tester.pumpAndSettle();
-
-    // Multiple 'Nova-3' texts can appear (menu item); tap the last one shown.
-    await tester.tap(find.text('Nova-3').last);
-    await tester.pumpAndSettle();
-
-    expect(SettingsService.deepgramModel, 'nova-3');
   });
 
   group('Local STT language picker (LO-44)', () {
@@ -271,15 +291,17 @@ void main() {
       expect(segmentedButton.selected, {'ko'});
     });
 
-    testWidgets('hides the language picker in cloud mode', (
+    testWidgets("a stored 'cloud' mode lands on sherpa, picker shown", (
       WidgetTester tester,
     ) async {
+      // 'cloud' was the old default and is what most installs store;
+      // the getter reduces it to sherpa, so the page renders the
+      // sherpa state — picker included — rather than a dead mode.
       await pumpSettingsPage(tester, transcriptionMode: 'cloud');
 
-      expect(find.text('Language:'), findsNothing);
-      // The STT picker is the page's only `SegmentedButton`; the display
-      // language below it is a radio group, so its 한국어 tile stays.
-      expect(find.byType(SegmentedButton<String>), findsNothing);
+      expect(SettingsService.transcriptionMode, 'sherpa');
+      expect(find.text('Language:'), findsOneWidget);
+      expect(find.byType(SegmentedButton<String>), findsOneWidget);
     });
 
     testWidgets('shows both the language picker and the offline model picker '

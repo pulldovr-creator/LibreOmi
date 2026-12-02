@@ -16,9 +16,10 @@ class SettingsService {
 
   static const String _deepgramApiKeyKey = 'deepgram_api_key';
   static const String _openaiApiKeyKey = 'openai_api_key';
+  static const String _geminiApiKeyKey = 'gemini_api_key';
   static const String _secureKeysMigratedKey = 'secure_keys_migrated';
 
-  /// In-memory cache of the two secrets, loaded from [_secretStore] at
+  /// In-memory cache of the secrets, loaded from [_secretStore] at
   /// [init] time so the synchronous getters below can keep working without
   /// changing their signatures (12+ call sites across lib/ read them
   /// synchronously).
@@ -41,13 +42,13 @@ class SettingsService {
 
     bool loadedOk = true;
     try {
-      final deepgram = await _secretStore!.read(_deepgramApiKeyKey);
-      if (deepgram != null && deepgram.isNotEmpty) {
-        _secrets[_deepgramApiKeyKey] = deepgram;
-      }
       final openai = await _secretStore!.read(_openaiApiKeyKey);
       if (openai != null && openai.isNotEmpty) {
         _secrets[_openaiApiKeyKey] = openai;
+      }
+      final gemini = await _secretStore!.read(_geminiApiKeyKey);
+      if (gemini != null && gemini.isNotEmpty) {
+        _secrets[_geminiApiKeyKey] = gemini;
       }
     } catch (e) {
       loadedOk = false;
@@ -68,7 +69,7 @@ class SettingsService {
     }
 
     try {
-      for (final key in [_deepgramApiKeyKey, _openaiApiKeyKey]) {
+      for (final key in [_openaiApiKeyKey, _geminiApiKeyKey]) {
         final hasSecure = (_secrets[key] ?? '').isNotEmpty;
         final legacy = prefs.getString(key) ?? '';
         if (!hasSecure && legacy.isNotEmpty) {
@@ -83,6 +84,7 @@ class SettingsService {
 
     await prefs.remove(_deepgramApiKeyKey);
     await prefs.remove(_openaiApiKeyKey);
+    await prefs.remove(_geminiApiKeyKey);
     await prefs.setBool(_secureKeysMigratedKey, true);
   }
 
@@ -126,11 +128,15 @@ class SettingsService {
   }
 
   // API Keys
-  static String get deepgramApiKey => _secrets[_deepgramApiKeyKey] ?? '';
-  static set deepgramApiKey(String value) => _setSecret(_deepgramApiKeyKey, value);
-
   static String get openaiApiKey => _secrets[_openaiApiKeyKey] ?? '';
   static set openaiApiKey(String value) => _setSecret(_openaiApiKeyKey, value);
+
+  /// The user's own Gemini API key, for the transcription router's
+  /// cloud routes (Phase 2). Held in the same secure store as the
+  /// other secrets. Empty is a normal state, not an error: with no
+  /// key the router sends everything to the on-device backend.
+  static String get geminiApiKey => _secrets[_geminiApiKeyKey] ?? '';
+  static set geminiApiKey(String value) => _setSecret(_geminiApiKeyKey, value);
 
   // Settings
   static String get language => prefs.getString('language') ?? 'en';
@@ -139,9 +145,9 @@ class SettingsService {
   /// Language tag of the UI language the user picked manually, or `null` to
   /// follow the system language (the default, LO-62).
   ///
-  /// Deliberately separate from [language], which is the Deepgram
-  /// transcription language and answers a different question: a user can
-  /// read a Korean UI while dictating English.
+  /// Deliberately separate from [language], the transcription-language
+  /// preference, which answers a different question: a user can read a
+  /// Korean UI while dictating English.
   static String? get appLocaleTag => prefs.getString('app_locale');
   static set appLocaleTag(String? value) {
     if (value == null) {
@@ -189,16 +195,20 @@ class SettingsService {
   static set llmCustomModels(List<String> value) =>
       prefs.setString(_llmCustomModelsKey, jsonEncode(value));
 
-  /// Deepgram streaming model. Keys of [deepgramPricePerMinute] are the
-  /// supported values; anything else falls back to the default.
-  static String get deepgramModel {
-    final stored = prefs.getString('deepgram_model') ?? defaultDeepgramModel;
-    return deepgramPricePerMinute.containsKey(stored) ? stored : defaultDeepgramModel;
+  // Transcription mode: 'whisper' or 'sherpa' — both on-device.
+  //
+  // Before Phase 2 the default was 'cloud' (Deepgram live streaming).
+  // That path is removed (the spec settled it: cloud live streaming
+  // sent audio continuously and unlogged), so a stored 'cloud' — the
+  // old default, which most installs still hold — reduces to 'sherpa'
+  // on read, the same defensive reduction [offlineSttModelId] applies.
+  // No migration step: the stored value is simply never honoured
+  // again, and the next write from the settings page stores a real
+  // mode.
+  static String get transcriptionMode {
+    final stored = prefs.getString('transcription_mode');
+    return stored == 'whisper' ? 'whisper' : 'sherpa';
   }
-  static set deepgramModel(String value) => prefs.setString('deepgram_model', value);
-  
-  // Transcription mode: 'cloud' (Deepgram), 'whisper', or 'sherpa'
-  static String get transcriptionMode => prefs.getString('transcription_mode') ?? 'cloud';
   static set transcriptionMode(String value) => prefs.setString('transcription_mode', value);
   
   /// Catalog id of the offline model the batch ("Local") mode decodes with:
@@ -225,9 +235,9 @@ class SettingsService {
       prefs.setString('offline_stt_model', value);
 
   /// Language the on-device modes transcribe in: `'en'` (default) or `'ko'`
-  /// (LO-44). Separate from [language], which is the Deepgram code for the
-  /// cloud mode — the two engines take different values and a user can have
-  /// one set without the other.
+  /// (LO-44). Separate from [language], the older transcription-language
+  /// preference — the two take different values and a user can have one
+  /// set without the other.
   ///
   /// Reduced through [ModelCatalog.localSttLanguage] on read, so a value
   /// written by a future build (or a corrupted preference) can never point
@@ -245,10 +255,13 @@ class SettingsService {
   /// two disagree after a catalog change.
   static String get sherpaModelId => ModelCatalog.streaming(localSttLanguage).id;
   
-  static bool get useLocalTranscription => transcriptionMode == 'sherpa' || transcriptionMode == 'whisper';
+  /// Always true since Phase 2 removed the cloud live mode: live
+  /// transcription is on-device in every mode. Kept as a getter
+  /// because call sites phrase their branches as local-vs-cloud, and
+  /// the honest answer is now always the local side.
+  static bool get useLocalTranscription => true;
   static bool get useSherpa => transcriptionMode == 'sherpa';
   static bool get useWhisper => transcriptionMode == 'whisper';
-  static bool get useDeepgram => transcriptionMode == 'cloud';
   
   // Audio source: 'omi' (default) or 'phone_mic'
   static String get audioSource => prefs.getString('audio_source') ?? 'omi';
@@ -271,9 +284,12 @@ class SettingsService {
   }
 
   // Helper
-  static bool get hasApiKeys => (deepgramApiKey.isNotEmpty || useLocalTranscription) && openaiApiKey.isNotEmpty;
+  //
+  // Transcription itself needs no key at all now (it is on-device);
+  // what a key gates is summarization, so readiness is the LLM key.
+  static bool get hasApiKeys => openaiApiKey.isNotEmpty;
   static bool get hasOpenAIKey => openaiApiKey.isNotEmpty;
-  static bool get hasDeepgramKey => deepgramApiKey.isNotEmpty;
+  static bool get hasGeminiKey => geminiApiKey.isNotEmpty;
   
   // Notification settings
   static bool get notifyBatteryLow => prefs.getBool('notify_battery_low') ?? true;
@@ -357,9 +373,6 @@ class SettingsService {
       );
   
   // API Usage Tracking
-  static double get deepgramMinutesUsed => prefs.getDouble('deepgram_minutes_used') ?? 0.0;
-  static set deepgramMinutesUsed(double value) => prefs.setDouble('deepgram_minutes_used', value);
-  
   static int get openaiInputTokens => prefs.getInt('openai_input_tokens') ?? 0;
   static set openaiInputTokens(int value) => prefs.setInt('openai_input_tokens', value);
   
@@ -367,22 +380,17 @@ class SettingsService {
   static set openaiOutputTokens(int value) => prefs.setInt('openai_output_tokens', value);
   
   // Track usage
-  static void addDeepgramUsage(double minutes) {
-    deepgramMinutesUsed = deepgramMinutesUsed + minutes;
-  }
-  
   static void addOpenAIUsage(int inputTokens, int outputTokens) {
     openaiInputTokens = openaiInputTokens + inputTokens;
     openaiOutputTokens = openaiOutputTokens + outputTokens;
   }
-  
+
   static void resetUsageStats() {
-    deepgramMinutesUsed = 0.0;
     openaiInputTokens = 0;
     openaiOutputTokens = 0;
   }
-  
-  // Pricing (per 1M tokens for the LLM, per minute for Deepgram)
+
+  // Pricing (per 1M tokens for the LLM)
   static const Map<String, Map<String, double>> defaultLlmPricing = {
     'gpt-5-nano': {'input': 0.10, 'output': 0.40},
     'gpt-5-mini': {'input': 0.40, 'output': 1.60},
@@ -433,21 +441,7 @@ class SettingsService {
   /// [defaultLlmPricing].
   static void resetLlmPricing() => prefs.remove(_llmPricingKey);
 
-  static const String defaultDeepgramModel = 'nova-2';
-
-  /// Streaming price per minute, per model. Both models are billed at the same
-  /// published rate today; LO-60 makes only the LLM pricing table editable,
-  /// this one stays fixed.
-  static const Map<String, double> deepgramPricePerMinute = {
-    'nova-2': 0.0059,
-    'nova-3': 0.0059,
-  };
-
   // Cost calculations
-  static double get deepgramCost =>
-      deepgramMinutesUsed *
-      (deepgramPricePerMinute[deepgramModel] ??
-          deepgramPricePerMinute[defaultDeepgramModel]!);
 
   /// Estimated LLM cost so far, or null when no pricing is known for
   /// [openaiModel] (no default-pricing assumption is made).
@@ -459,11 +453,9 @@ class SettingsService {
     return inputCost + outputCost;
   }
 
-  static double? get totalApiCost {
-    final llm = llmCost;
-    if (llm == null) return null;
-    return deepgramCost + llm;
-  }
+  /// The total is the LLM cost alone since Phase 2: the per-minute
+  /// transcription billing it used to add belonged to Deepgram.
+  static double? get totalApiCost => llmCost;
 
   /// Whether the user opted task reminders into exact alarms (LO-50).
   ///

@@ -96,6 +96,40 @@ void main() {
     await controller.setRecordingHeld('nope', true);
   });
 
+  test('setRecordingPrivate and setRecordingKept write through like '
+      'the hold', () async {
+    await ConversationRepo(db).save(
+      Conversation(id: 'c1', createdAt: DateTime(2026, 1, 1), title: 'T'),
+    );
+    await RecordingRepo(db).insert(
+      Recording(
+        id: 'r1',
+        conversationId: 'c1',
+        source: RecordingSource.live,
+        audioPath: '/x.wav',
+        recordedAt: DateTime(2026, 1, 1),
+        createdAt: DateTime(2026, 1, 1),
+      ),
+    );
+    await controller.loadConversations();
+
+    await controller.setRecordingPrivate('c1', true);
+    expect(controller.recordingFor('c1')!.isPrivate, isTrue);
+    expect((await RecordingRepo(db).byId('r1'))!.isPrivate, isTrue);
+
+    await controller.setRecordingKept('c1', true);
+    expect(controller.recordingFor('c1')!.isKept, isTrue);
+    expect((await RecordingRepo(db).byId('r1'))!.isKept, isTrue);
+
+    await controller.setRecordingPrivate('c1', false);
+    await controller.setRecordingKept('c1', false);
+    expect(controller.recordingFor('c1')!.isPrivate, isFalse);
+    expect(controller.recordingFor('c1')!.isKept, isFalse);
+
+    await controller.setRecordingPrivate('nope', true);
+    await controller.setRecordingKept('nope', true);
+  });
+
   test('reloadAll loads conversations, memories and tasks together', () async {
     await ConversationRepo(db).save(
       Conversation(id: 'c1', createdAt: DateTime(2026, 1, 1)),

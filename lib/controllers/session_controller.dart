@@ -15,16 +15,19 @@ library;
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:battery_plus/battery_plus.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'dart:io';
 
-import '../audio/audio_source.dart';
 import '../audio/omi_audio_source.dart';
 import '../audio/phone_mic_source.dart';
 import '../audio/wav.dart';
+import '../core/ids.dart';
 import '../data/db.dart';
+import '../data/egress_repo.dart';
 import '../device/device_manager.dart';
 import '../device/omi_device.dart';
 import '../device/omi_gatt.dart';
@@ -34,6 +37,7 @@ import '../l10n/l10n.dart';
 import '../core/models.dart';
 import '../platform/background_runner.dart';
 import '../platform/background_runner_factory.dart';
+import '../services/egress_logging_llm_client.dart';
 import '../services/finalization_queue.dart';
 import '../services/mic_service.dart';
 import '../services/notification_service.dart';
@@ -43,8 +47,11 @@ import '../session/recording_session.dart';
 import '../session/recording_store.dart';
 import '../session/sdcard_import.dart';
 import '../session/session_state.dart';
-import '../transcription/deepgram_prerecorded.dart';
-import '../transcription/deepgram_streaming.dart';
+import '../session/transcription_router.dart';
+
+import '../transcription/gemini_api.dart';
+import '../transcription/gemini_batch_transcriber.dart';
+import '../transcription/gemini_transcriber.dart';
 import '../transcription/offline_file_transcriber.dart';
 import '../transcription/sherpa_streaming.dart';
 import '../transcription/transcriber.dart';
@@ -61,6 +68,7 @@ class SessionController extends ChangeNotifier {
     FinalizationQueue? finalizationQueue,
     RecordingSession? session,
     RecordingStore? recordingStore,
+    TranscriptionRouter? transcriptionRouter,
     Duration? reconnectGraceWindowOverride,
   })  : _deviceManager = deviceManager,
         _chat = chat,
@@ -88,6 +96,22 @@ class SessionController extends ChangeNotifier {
       temporaryDirectory: getTemporaryDirectory,
       onConversationCreated: (id) => _lastImportedConversationId = id,
     );
+    _transcriptionRouter = transcriptionRouter ??
+        TranscriptionRouter(
+          store: _recordingStore,
+          finalizer: _finalizer,
+          backendFactory: _buildRouterBackend,
+          hasGeminiKey: () => SettingsService.hasGeminiKey,
+          drainConditionsMet: _transcriptionDrainConditionsMet,
+          temporaryDirectory: getTemporaryDirectory,
+          // A drain window often opens with the network coming back
+          // (arriving home), the same signal the finalization queue
+          // retries on.
+          networkRestored: Connectivity().onConnectivityChanged.where(
+                (results) =>
+                    results.any((r) => r != ConnectivityResult.none),
+              ),
+        );
     _finalizationQueue = finalizationQueue ??
         FinalizationQueue(
           llmClient: _newLlmClient,
@@ -139,6 +163,12 @@ class SessionController extends ChangeNotifier {
   /// pipeline state through it as the session's sink, and drained SD-card
   /// recordings register into it. See `session/recording_store.dart`.
   final RecordingStore _recordingStore;
+
+  /// The transcription router (Phase 2): drains stored recordings to
+  /// their routed backend when Wi-Fi or charging allows, writing the
+  /// egress log before every send. Started by [init], stopped by
+  /// [dispose]. See `session/transcription_router.dart`.
+  late final TranscriptionRouter _transcriptionRouter;
 
   /// The conversation the most recent SD-card import created, reported by
   /// the importer's callback so [processLocalAudioFile] can link the
@@ -237,10 +267,97 @@ class SessionController extends ChangeNotifier {
   /// able to swap the client out from under a chat request that is between
   /// its own assignment and its use, and the key and model can change in
   /// settings between a conversation being queued and being retried.
-  LlmClient _newLlmClient() => OpenAiClient.fromApiKey(
-        apiKey: SettingsService.openaiApiKey,
-        model: SettingsService.openaiModel,
+  ///
+  /// Wrapped in the egress-logging decorator (Phase 2): a transcript or
+  /// prompt leaving for the LLM is a send like any other, and its log
+  /// row is written before it happens.
+  LlmClient _newLlmClient() => EgressLoggingLlmClient(
+        inner: OpenAiClient.fromApiKey(
+          apiKey: SettingsService.openaiApiKey,
+          model: SettingsService.openaiModel,
+        ),
+        egressRepo: egressRepoProviderOver(AppDatabase.instance),
       );
+
+  /// Builds the transcription backend for one stored recording on its
+  /// route — the [TranscriptionRouter]'s factory. The cloud backends
+  /// are built per recording because their egress logger is bound to
+  /// that recording: every send is logged with its id before it
+  /// happens, and a failed log write aborts the send.
+  FileTranscriber _buildRouterBackend(
+    Recording recording,
+    TranscriptionRoute route,
+  ) {
+    switch (route) {
+      case TranscriptionRoute.onDevice:
+        return _buildFileTranscriber();
+      case TranscriptionRoute.geminiTranscribe:
+        return GeminiTranscriber(
+          apiKey: SettingsService.geminiApiKey,
+          onBeforeSend: _egressLoggerFor(recording),
+          displayName: 'LibreOmi recording ${recording.id}',
+        );
+      case TranscriptionRoute.geminiBatch:
+        return GeminiBatchTranscriber(
+          apiKey: SettingsService.geminiApiKey,
+          onBeforeSend: _egressLoggerFor(recording),
+          displayName: 'LibreOmi recording ${recording.id}',
+        );
+    }
+  }
+
+  /// The egress logger a cloud backend reports each send through,
+  /// bound to [recording]. Lives here, not in the transcribers: the
+  /// transcription layer must not import the data layer
+  /// (`docs/03-architecture.md` §1), so the write arrives as a
+  /// callback — the shape the Deepgram transcriber's usage hook used,
+  /// pointed the other way.
+  GeminiSendLogger _egressLoggerFor(Recording recording) {
+    return ({
+      required String destination,
+      required String kind,
+      required int byteCount,
+      String? note,
+    }) async {
+      final repo = EgressRepo(await AppDatabase.instance());
+      await repo.insert(EgressEntry(
+        id: UuidIdGenerator().newId(),
+        occurredAt: DateTime.now(),
+        destination: destination,
+        kind: kind,
+        byteCount: byteCount,
+        recordingId: recording.id,
+        note: note,
+      ));
+    };
+  }
+
+  /// Whether a transcription drain may run right now (SPEC §6,
+  /// decision 7): on Wi-Fi (or ethernet), or charging — either one
+  /// suffices. A plugin that cannot answer counts as "no" for its
+  /// half only; the router treats a throwing check as conditions
+  /// unmet, so a failure here can delay a drain but never cause an
+  /// unlogged or ill-timed send.
+  Future<bool> _transcriptionDrainConditionsMet() async {
+    try {
+      final results = await Connectivity().checkConnectivity();
+      if (results.contains(ConnectivityResult.wifi) ||
+          results.contains(ConnectivityResult.ethernet)) {
+        return true;
+      }
+    } catch (e) {
+      debugPrint('Drain gate: connectivity check failed: $e');
+    }
+    try {
+      final state = await Battery().batteryState;
+      if (state == BatteryState.charging || state == BatteryState.full) {
+        return true;
+      }
+    } catch (e) {
+      debugPrint('Drain gate: battery check failed: $e');
+    }
+    return false;
+  }
 
   /// Mirrors the session's outputs into the state the pages read.
   void _watchSession() {
@@ -280,6 +397,7 @@ class SessionController extends ChangeNotifier {
   Future<void> init() async {
     _finalizationQueue.start();
     _drainFinalizationQueue();
+    _transcriptionRouter.start();
     await _runRecordingStoreHousekeeping();
   }
 
@@ -482,27 +600,13 @@ class SessionController extends ChangeNotifier {
   Future<StreamingTranscriber> _buildTranscriber({
     required bool useOpusEncoding,
   }) async {
-    final transcriptionMode = SettingsService.transcriptionMode;
-
-    // Validate API keys for cloud mode
-    if (transcriptionMode == 'cloud' && !SettingsService.hasDeepgramKey) {
-      throw Exception(
-        L10n.current.sessionController_deepgramKeyMissingError,
-      );
-    }
-
-    switch (transcriptionMode) {
-      case 'sherpa':
-        debugPrint(
-          'Starting with LOCAL Sherpa-ONNX transcription (with diarization, '
-          '${SettingsService.localSttLanguage})',
-        );
-        _isLoadingModel = true;
-        notifyListeners();
-        return SherpaStreamingTranscriber(
-          language: SettingsService.localSttLanguage,
-        );
-
+    // Every live mode is on-device since Phase 2 removed the cloud
+    // (Deepgram) streaming path: the settings getter already reduces
+    // a stored 'cloud' to 'sherpa', so the switch has no cloud case
+    // left to build. The live transcript these produce is a preview;
+    // the transcript of record is the stored recording's batch pass
+    // (see TranscriptionRouter).
+    switch (SettingsService.transcriptionMode) {
       case 'whisper':
         debugPrint(
           'Starting with LOCAL offline transcription '
@@ -516,14 +620,15 @@ class SessionController extends ChangeNotifier {
           language: SettingsService.localSttLanguage,
         );
 
-      default: // 'cloud'
-        debugPrint('Starting with CLOUD Deepgram transcription');
-        return DeepgramStreamingTranscriber(
-          apiKey: SettingsService.deepgramApiKey,
-          language: SettingsService.language,
-          // Deepgram gets linear16 for the phone mic (raw PCM), opus for Omi.
-          encoding: useOpusEncoding ? AudioEncoding.opus : AudioEncoding.pcm16,
-          sampleRate: 16000,
+      default: // 'sherpa'
+        debugPrint(
+          'Starting with LOCAL Sherpa-ONNX transcription (with diarization, '
+          '${SettingsService.localSttLanguage})',
+        );
+        _isLoadingModel = true;
+        notifyListeners();
+        return SherpaStreamingTranscriber(
+          language: SettingsService.localSttLanguage,
         );
     }
   }
@@ -707,9 +812,11 @@ class SessionController extends ChangeNotifier {
   }
 
   /// Imports one synced SD-card recording (LO-51). The work itself lives in
-  /// [SdCardImporter]; this method only supplies what needs settings — which
-  /// transcriber the user configured, and the Deepgram key and usage
-  /// accounting that go with the cloud one.
+  /// [SdCardImporter]; this method supplies the recording's routed
+  /// backend — since Phase 2 a stored recording is transcribed under
+  /// the router's rules (private → on-device, kept → the transcribe
+  /// model, the rest → batch), whether the trigger is a drain or the
+  /// user tapping Import here.
   ///
   /// Before LO-51 the three `_transcribeWith*` helpers this replaces were
   /// upstream stubs that returned placeholder strings, so a synced recording
@@ -756,7 +863,7 @@ class SessionController extends ChangeNotifier {
 
     _lastImportedConversationId = null;
     try {
-      final transcript = await _sdCardImporter.import(filePath);
+      final transcript = await _importerFor(recording).import(filePath);
       if (recording != null) {
         await _recordingStore.markDone(
           recording.id,
@@ -774,6 +881,23 @@ class SessionController extends ChangeNotifier {
       }
       rethrow;
     }
+  }
+
+  /// The importer for one manual import: the shared on-device one
+  /// when the file has no store row (registration failed above, and
+  /// the import still deserves to run), or a per-recording one whose
+  /// backend the transcription router picks — so a manual import
+  /// follows the same routes, and writes the same egress rows, as a
+  /// drain of the same recording.
+  SdCardImporter _importerFor(Recording? recording) {
+    if (recording == null) return _sdCardImporter;
+    return SdCardImporter(
+      finalizer: _finalizer,
+      transcriberFactory: () =>
+          _transcriptionRouter.backendFor(recording),
+      temporaryDirectory: getTemporaryDirectory,
+      onConversationCreated: (id) => _lastImportedConversationId = id,
+    );
   }
 
   /// Registers a recording an SD-card sync just landed with the recording
@@ -796,27 +920,19 @@ class SessionController extends ChangeNotifier {
     }
   }
 
-  /// Builds the [FileTranscriber] the current settings ask for.
+  /// Builds the on-device [FileTranscriber]: the fallback route of the
+  /// transcription router (no Gemini key, or a recording marked
+  /// private), and the backend for a manual import the router is not
+  /// driving.
   ///
   /// Both on-device modes resolve to [OfflineFileTranscriber]: the sherpa
   /// streaming model is built to decode audio as it arrives, and pushing a
   /// whole recording through it is measurably worse than one offline
   /// decode per VAD-detected utterance (docs/06-roadmap.md, LO-51).
   FileTranscriber _buildFileTranscriber() {
-    if (SettingsService.useLocalTranscription) {
-      return OfflineFileTranscriber(
-        modelId: SettingsService.offlineSttModelId,
-        language: SettingsService.localSttLanguage,
-      );
-    }
-    if (!SettingsService.hasDeepgramKey) {
-      throw Exception(L10n.current.sessionController_deepgramKeyNotConfiguredError);
-    }
-    return DeepgramPreRecordedTranscriber(
-      apiKey: SettingsService.deepgramApiKey,
-      model: SettingsService.deepgramModel,
-      language: SettingsService.language,
-      onUsage: SettingsService.addDeepgramUsage,
+    return OfflineFileTranscriber(
+      modelId: SettingsService.offlineSttModelId,
+      language: SettingsService.localSttLanguage,
     );
   }
 
@@ -896,6 +1012,7 @@ class SessionController extends ChangeNotifier {
       debugPrint('Session teardown failed: $error');
     });
     unawaited(_teardown);
+    _transcriptionRouter.stop();
     unawaited(_finalizationQueue.stop());
     // Do not leave a foreground service (and its notification) behind.
     unawaited(_backgroundRunner.stop());

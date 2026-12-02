@@ -261,6 +261,97 @@ void main() {
       expect(done.conversationId, 'c9');
       expect(done.transcribedAt, t0);
     });
+
+    test('drainableRecordings applies the router rules', () async {
+      final repo = RecordingRepo(db);
+      Future<void> seed(
+        String id,
+        RecordingSource source,
+        RecordingState state, {
+        bool held = false,
+        int attempts = 0,
+        bool audioDeleted = false,
+        int recordedOffsetSeconds = 0,
+      }) =>
+          repo.insert(Recording(
+            id: id,
+            source: source,
+            audioPath: '${tempDir.path}/$id.bin',
+            recordedAt: t0.add(Duration(seconds: recordedOffsetSeconds)),
+            createdAt: t0,
+            state: state,
+            isHeld: held,
+            attempts: attempts,
+            audioDeletedAt: audioDeleted ? t0 : null,
+          ));
+
+      await seed('sd-captured', RecordingSource.sdcard,
+          RecordingState.captured);
+      await seed('sd-queued', RecordingSource.sdcard,
+          RecordingState.queued,
+          recordedOffsetSeconds: 10);
+      await seed('sd-failed', RecordingSource.sdcard,
+          RecordingState.failed,
+          recordedOffsetSeconds: 1);
+      await seed('live-failed', RecordingSource.live,
+          RecordingState.failed,
+          recordedOffsetSeconds: 2);
+      // A live row still queued is mid-handoff to the session
+      // finalizer: not the router's to take.
+      await seed('live-queued', RecordingSource.live,
+          RecordingState.queued);
+      await seed('live-captured', RecordingSource.live,
+          RecordingState.captured);
+      await seed('held', RecordingSource.sdcard, RecordingState.captured,
+          held: true);
+      await seed('capped', RecordingSource.sdcard,
+          RecordingState.failed,
+          attempts: 5);
+      await seed('no-audio', RecordingSource.sdcard,
+          RecordingState.captured,
+          audioDeleted: true);
+      await seed('done', RecordingSource.sdcard, RecordingState.done);
+
+      final drainable = await store.drainableRecordings(maxAttempts: 5);
+      expect(
+        drainable.map((r) => r.id),
+        ['sd-captured', 'sd-failed', 'live-failed', 'sd-queued'],
+      );
+    });
+
+    test('markFailed keeps the attempt count and markDone clears it',
+        () async {
+      final bin = File('${tempDir.path}/attempts.bin');
+      await bin.writeAsBytes([1]);
+      final recording = await store.registerDrainedRecording(
+        audioPath: bin.path,
+        recordedAt: t0,
+      );
+
+      await store.markFailed(recording.id, 'boom', attempts: 2);
+      var read = await RecordingRepo(db).byId(recording.id);
+      expect(read!.attempts, 2);
+      expect(read.stateError, 'boom');
+
+      await store.markDone(recording.id);
+      read = await RecordingRepo(db).byId(recording.id);
+      expect(read!.attempts, 0);
+    });
+
+    test('private and kept marks persist through the store', () async {
+      final bin = File('${tempDir.path}/marks.bin');
+      await bin.writeAsBytes([1]);
+      final recording = await store.registerDrainedRecording(
+        audioPath: bin.path,
+        recordedAt: t0,
+      );
+
+      await store.setPrivate(recording.id, true);
+      await store.setKept(recording.id, true);
+      final read = await RecordingRepo(db).byId(recording.id);
+      expect(read!.isPrivate, isTrue);
+      expect(read.isKept, isTrue);
+    });
   });
 
   group('recovery and retention', () {

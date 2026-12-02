@@ -51,12 +51,12 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  final _deepgramController = TextEditingController();
+  final _geminiController = TextEditingController();
   final _openaiController = TextEditingController();
   final _llmBaseUrlController = TextEditingController();
   final _newModelController = TextEditingController();
   final _newPricedModelController = TextEditingController();
-  bool _obscureDeepgram = true;
+  bool _obscureGemini = true;
   bool _obscureOpenai = true;
 
   bool _testingLlmConnection = false;
@@ -75,7 +75,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    _deepgramController.text = SettingsService.deepgramApiKey;
+    _geminiController.text = SettingsService.geminiApiKey;
     _openaiController.text = SettingsService.openaiApiKey;
     _llmBaseUrlController.text = SettingsService.llmBaseUrl;
     _batteryOptimization =
@@ -360,16 +360,6 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               children: [
                 _buildRadioTile(
-                  title: l10n.settings_transcription_cloudTitle,
-                  subtitle: l10n.settings_transcription_cloudSubtitle,
-                  value: 'cloud',
-                  groupValue: SettingsService.transcriptionMode,
-                  icon: Icons.cloud_outlined,
-                  onChanged: (value) => setState(() => SettingsService.transcriptionMode = value!),
-                ),
-                Divider(height: 1, color: theme.dividerColor.withOpacity(0.1)),
-
-                _buildRadioTile(
                   // The stored value is still 'whisper' — renaming it would
                   // need a preference migration for a string no user sees —
                   // but the mode now covers every offline model, so the label
@@ -430,10 +420,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 // a silent no-transcript session is worse than a reminder.
                 // Phrased so it stays true after the model is installed:
                 // checking that here would mean an async store lookup in a
-                // synchronous build, for a line the user reads once.
-                if (SettingsService.transcriptionMode == 'whisper' ||
-                    SettingsService.transcriptionMode == 'sherpa') ...[
-                  Divider(height: 1, color: theme.dividerColor.withOpacity(0.1)),
+                // synchronous build, for a line the user reads once. Every
+                // mode is local since Phase 2, so the rows are
+                // unconditional now.
+                Divider(height: 1, color: theme.dividerColor.withOpacity(0.1)),
                   Padding(
                     // Follows a divider rather than a tile, so unlike the
                     // Whisper size row above this one needs its own top inset.
@@ -468,7 +458,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                   ),
-                ],
 
                 Divider(height: 1, color: theme.dividerColor.withOpacity(0.1)),
                 ListTile(
@@ -494,67 +483,47 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 24),
 
-
-
-          // Deepgram API Key
-          if (SettingsService.useDeepgram) ...[
-            _buildSectionHeader(l10n.settings_deepgram_header),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: _deepgramController,
-                      obscureText: _obscureDeepgram,
-                      decoration: InputDecoration(
-                        hintText: l10n.common_apiKeyHint,
-                        labelText: l10n.common_apiKeyLabel,
-                        suffixIcon: IconButton(
-                          icon: Icon(_obscureDeepgram ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setState(() => _obscureDeepgram = !_obscureDeepgram),
-                        ),
+          // Gemini API Key (Phase 2): the stored-recording
+          // transcription routes. Optional — no key means the
+          // on-device route for everything.
+          _buildSectionHeader(l10n.settings_gemini_header),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: _geminiController,
+                    obscureText: _obscureGemini,
+                    decoration: InputDecoration(
+                      hintText: l10n.common_apiKeyHint,
+                      labelText: l10n.common_apiKeyLabel,
+                      suffixIcon: IconButton(
+                        icon: Icon(_obscureGemini ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                        onPressed: () => setState(() => _obscureGemini = !_obscureGemini),
                       ),
-                      onChanged: (value) {
-                        SettingsService.deepgramApiKey = value;
-                        setState(() {});
-                      },
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      l10n.settings_deepgram_getKeyHint,
-                      style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.5), fontSize: 12),
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      value: SettingsService.deepgramModel,
-                      dropdownColor: const Color(0xFF2D2D2D),
-                      decoration: InputDecoration(
-                        labelText: l10n.settings_deepgram_modelLabel,
-                      ),
-                      icon: Icon(Icons.arrow_drop_down, color: theme.colorScheme.onSurface.withOpacity(0.5)),
-                      items: const [
-                        DropdownMenuItem(value: 'nova-2', child: Text('Nova-2')),
-                        DropdownMenuItem(value: 'nova-3', child: Text('Nova-3')),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => SettingsService.deepgramModel = value);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      l10n.settings_deepgram_modelHint,
-                      style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.5), fontSize: 12),
-                    ),
-                  ],
-                ),
+                    onChanged: (value) {
+                      SettingsService.geminiApiKey = value;
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n.settings_gemini_getKeyHint,
+                    style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.5), fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n.settings_gemini_hint,
+                    style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.5), fontSize: 12),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 24),
-          ],
+          ),
+          const SizedBox(height: 24),
 
           // LLM
           _buildSectionHeader(l10n.settings_llm_header),
@@ -1153,6 +1122,36 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const Divider(height: 1),
+                // The route summary (Phase 2): not a navigation row —
+                // it states, in one place, where stored recordings are
+                // transcribed under the settings currently in force.
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFfdcb6e).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.route_outlined,
+                      color: Color(0xFFfdcb6e),
+                    ),
+                  ),
+                  title: Text(
+                    l10n.settings_privacy_routeTitle,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    SettingsService.hasGeminiKey
+                        ? l10n.settings_privacy_routeGeminiSubtitle
+                        : l10n.settings_privacy_routeOnDeviceSubtitle,
+                    style: TextStyle(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
                 ListTile(
                   leading: Container(
                     padding: const EdgeInsets.all(8),
@@ -1477,7 +1476,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
-    _deepgramController.dispose();
+    _geminiController.dispose();
     _openaiController.dispose();
     _llmBaseUrlController.dispose();
     _newModelController.dispose();

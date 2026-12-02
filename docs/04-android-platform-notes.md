@@ -417,6 +417,30 @@ process that died without stopping it.
   `SessionController.processLocalAudioFile` refuses to process a held recording until
   the user releases the hold from the conversation detail page — the manual half of
   the setting, next to the scheduled windows.
+- Transcription routing (Phase 2): stored recordings are transcribed by
+  `session/transcription_router.dart`, which drains the store's drainable set when
+  the phone is on Wi-Fi/ethernet **or** charging (decision 7 — either suffices; the
+  gate is `connectivity_plus` + `battery_plus` in `SessionController`, re-checked per
+  recording). Schema v8 adds three columns to `recordings`: `private` (never cloud —
+  the router sends it to the on-device backend), `kept` (the accurate-model route),
+  and `attempts` (consecutive failed passes; at 5 the store stops offering the
+  recording, mirroring the finalization queue's cap-and-hold). The split route
+  (decision 2): kept recordings go to the dedicated transcription model
+  (`gemini-3.5-transcribe`, audio chunked at its 30-minute cap), everything else to
+  the Batch API's general model (`gemini-3.1-flash-lite`); with no Gemini key set,
+  everything routes on-device, so capture and transcription work with no key at all.
+  Both cloud routes require diarized segments (decision 1) in the one output shape
+  (`TranscriptSegment`), parsed by the shared `transcription/gemini_segments.dart`.
+  Stored audio is framed Opus, never uploaded as-is: the router drives the SD-card
+  importer's decode → WAV flow, so the WAV is what leaves. Every send — audio to
+  Gemini, transcripts and prompts to the LLM (via `EgressLoggingLlmClient`) — is
+  written to `egress_log` **before** it happens, with the recording's id on audio
+  sends; a failed log write aborts the send. A drained row advances
+  queued → transcribing → done with its conversation id, or failed with the reason
+  and `attempts` incremented, for the next drain window — there is no in-pass retry
+  loop. One known limitation: a batch job that outlives a pass's bounded wait
+  (~10 min) fails the pass, and the retry starts a *new* job, because the job's
+  operation name is not persisted anywhere yet.
 - STT models: `getApplicationSupportDirectory()/models/<ModelSpec.id>/`, installed by
   `lib/transcription/model_store.dart` (LO-40), whose catalog of installable models is
   `lib/transcription/model_catalog.dart`. An install downloads the model's `.tar.bz2` into a
@@ -446,10 +470,12 @@ process that died without stopping it.
 
 ## 9. Secrets
 
-- `deepgram_api_key` / `openai_api_key` live in `flutter_secure_storage`, not in plaintext
+- `openai_api_key` / `gemini_api_key` live in `flutter_secure_storage`, not in plaintext
   SharedPreferences (LO-25). The plugin is pinned exactly at **10.3.1**: 11.x compiles its
   Android library against SDK 37 while this app is fixed at `compileSdk = 36` (§2), and AGP
-  refuses to build an app whose compile SDK is below a library's.
+  refuses to build an app whose compile SDK is below a library's. (`deepgram_api_key`
+  shared the store until Phase 2 removed the Deepgram paths; a stored value is simply
+  never read now, and the migration below still scrubs any plaintext copy.)
 - Do **not** pass `AndroidOptions(encryptedSharedPreferences: true)`. From 10.0 that
   parameter is deprecated and ignored — Google deprecated the Jetpack Security library it
   selected. The default path in 10.x is stronger anyway: the data key is wrapped by an
@@ -458,12 +484,13 @@ process that died without stopping it.
 - `lib/services/secret_store.dart` puts a three-method `SecretStore` interface
   (`read`/`write`/`delete`) in front of the plugin so tests can run against
   `InMemorySecretStore` without a plugin channel.
-- `SettingsService` keeps its synchronous getters: `init()` loads both keys into a memory
+- `SettingsService` keeps its synchronous getters: `init()` loads the keys into a memory
   cache, getters read the cache, setters update the cache and write through
   asynchronously. Secure-storage failures are logged and swallowed so the app still boots.
 - One-time migration on first launch of the new version, guarded by the
   `secure_keys_migrated` bool pref: copy any legacy plaintext values into the secure store,
-  then delete `deepgram_api_key` / `openai_api_key` from SharedPreferences. If the secure
+  then delete `deepgram_api_key` / `openai_api_key` / `gemini_api_key` from
+  SharedPreferences. If the secure
   write fails the migration is abandoned without deleting anything and retried next launch.
 - Auto Backup stays enabled (`allowBackup` default true), but since Phase 1
   (SPEC §6, decision 4) the conversation database is **excluded on purpose**:
@@ -487,7 +514,7 @@ process that died without stopping it.
   older plugin version is covered as well.
 - Excluding `FlutterSharedPreferences` means a cloud restore or a device-to-device transfer
   brings neither the conversation database (excluded separately since Phase 1) nor the
-  settings — paired device, language, transcription mode, Deepgram model, usage counters.
+  settings — paired device, language, transcription mode, usage counters.
   That is deliberate: a backup taken by a pre-LO-25 build has the API keys sitting in that
   file in plaintext, and every other value in it is a few taps to re-enter.
 

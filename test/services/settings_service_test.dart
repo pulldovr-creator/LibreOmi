@@ -9,30 +9,46 @@ import 'package:libreomi/transcription/model_catalog.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('SettingsService.deepgramModel', () {
-    test('defaults to nova-2', () async {
+  group('SettingsService.transcriptionMode', () {
+    test('defaults to sherpa on a fresh install', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       await SettingsService.init(secretStore: InMemorySecretStore());
 
-      expect(SettingsService.deepgramModel, 'nova-2');
+      expect(SettingsService.transcriptionMode, 'sherpa');
+      expect(SettingsService.useLocalTranscription, isTrue);
     });
 
-    test('setting to nova-3 persists and reads back', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      await SettingsService.init(secretStore: InMemorySecretStore());
-
-      SettingsService.deepgramModel = 'nova-3';
-
-      expect(SettingsService.deepgramModel, 'nova-3');
-    });
-
-    test('falls back to nova-2 for a garbage stored value', () async {
+    test("a stored 'cloud' reduces to sherpa (the removed Deepgram mode)",
+        () async {
+      // Most existing installs hold 'cloud': it was the old default.
+      // The mode is gone, so the read must land on an on-device mode
+      // rather than honouring a value with no backend behind it.
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'deepgram_model': 'bogus',
+        'transcription_mode': 'cloud',
       });
       await SettingsService.init(secretStore: InMemorySecretStore());
 
-      expect(SettingsService.deepgramModel, 'nova-2');
+      expect(SettingsService.transcriptionMode, 'sherpa');
+      expect(SettingsService.useSherpa, isTrue);
+    });
+
+    test("a stored 'whisper' still reads back as whisper", () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'transcription_mode': 'whisper',
+      });
+      await SettingsService.init(secretStore: InMemorySecretStore());
+
+      expect(SettingsService.transcriptionMode, 'whisper');
+      expect(SettingsService.useWhisper, isTrue);
+    });
+
+    test('a garbage stored value reduces to sherpa', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'transcription_mode': 'bogus',
+      });
+      await SettingsService.init(secretStore: InMemorySecretStore());
+
+      expect(SettingsService.transcriptionMode, 'sherpa');
     });
   });
 
@@ -63,28 +79,6 @@ void main() {
     });
   });
 
-  group('SettingsService.deepgramCost', () {
-    test('equals minutes used times price per minute for nova-2', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      await SettingsService.init(secretStore: InMemorySecretStore());
-
-      SettingsService.deepgramModel = 'nova-2';
-      SettingsService.deepgramMinutesUsed = 10.0;
-
-      expect(SettingsService.deepgramCost, closeTo(10.0 * 0.0059, 1e-9));
-    });
-
-    test('equals minutes used times price per minute for nova-3', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      await SettingsService.init(secretStore: InMemorySecretStore());
-
-      SettingsService.deepgramModel = 'nova-3';
-      SettingsService.deepgramMinutesUsed = 7.5;
-
-      expect(SettingsService.deepgramCost, closeTo(7.5 * 0.0059, 1e-9));
-    });
-  });
-
   group('SettingsService API keys', () {
     test('fresh install with no legacy values: getters empty, migration flag set, nothing written', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -92,7 +86,7 @@ void main() {
 
       await SettingsService.init(secretStore: store);
 
-      expect(SettingsService.deepgramApiKey, '');
+      expect(SettingsService.geminiApiKey, '');
       expect(SettingsService.openaiApiKey, '');
       expect(SettingsService.secureKeysMigrated, isTrue);
       expect(store.values, isEmpty);
@@ -100,20 +94,20 @@ void main() {
 
     test('migrates legacy plaintext values into secure storage and removes them from prefs', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'deepgram_api_key': 'dg-legacy',
+        'gemini_api_key': 'gm-legacy',
         'openai_api_key': 'oa-legacy',
       });
       final store = InMemorySecretStore();
 
       await SettingsService.init(secretStore: store);
 
-      expect(SettingsService.deepgramApiKey, 'dg-legacy');
+      expect(SettingsService.geminiApiKey, 'gm-legacy');
       expect(SettingsService.openaiApiKey, 'oa-legacy');
-      expect(store.values['deepgram_api_key'], 'dg-legacy');
+      expect(store.values['gemini_api_key'], 'gm-legacy');
       expect(store.values['openai_api_key'], 'oa-legacy');
 
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('deepgram_api_key'), isNull);
+      expect(prefs.getString('gemini_api_key'), isNull);
       expect(prefs.getString('openai_api_key'), isNull);
       expect(SettingsService.secureKeysMigrated, isTrue);
     });
@@ -121,16 +115,16 @@ void main() {
     test('already migrated: secure values win over any stale legacy pref value', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'secure_keys_migrated': true,
-        'deepgram_api_key': 'dg-stale-legacy',
+        'gemini_api_key': 'gm-stale-legacy',
       });
       final store = InMemorySecretStore({
-        'deepgram_api_key': 'dg-secure',
+        'gemini_api_key': 'gm-secure',
         'openai_api_key': 'oa-secure',
       });
 
       await SettingsService.init(secretStore: store);
 
-      expect(SettingsService.deepgramApiKey, 'dg-secure');
+      expect(SettingsService.geminiApiKey, 'gm-secure');
       expect(SettingsService.openaiApiKey, 'oa-secure');
     });
 
@@ -139,13 +133,13 @@ void main() {
         'secure_keys_migrated': true,
       });
       final store = InMemorySecretStore({
-        'deepgram_api_key': 'dg-from-store',
+        'gemini_api_key': 'gm-from-store',
         'openai_api_key': 'oa-from-store',
       });
 
       await SettingsService.init(secretStore: store);
 
-      expect(SettingsService.deepgramApiKey, 'dg-from-store');
+      expect(SettingsService.geminiApiKey, 'gm-from-store');
       expect(SettingsService.openaiApiKey, 'oa-from-store');
     });
 
@@ -154,53 +148,53 @@ void main() {
       final store = InMemorySecretStore();
       await SettingsService.init(secretStore: store);
 
-      SettingsService.deepgramApiKey = 'new';
+      SettingsService.geminiApiKey = 'new';
 
-      expect(SettingsService.deepgramApiKey, 'new');
+      expect(SettingsService.geminiApiKey, 'new');
 
       await Future<void>.delayed(Duration.zero);
 
-      expect(store.values['deepgram_api_key'], 'new');
+      expect(store.values['gemini_api_key'], 'new');
     });
 
     test('setting an empty string deletes the cache entry and the store entry', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final store = InMemorySecretStore({'deepgram_api_key': 'dg-secure'});
+      final store = InMemorySecretStore({'gemini_api_key': 'gm-secure'});
       await SettingsService.init(secretStore: store);
-      expect(SettingsService.deepgramApiKey, 'dg-secure');
+      expect(SettingsService.geminiApiKey, 'gm-secure');
 
-      SettingsService.deepgramApiKey = '';
-      expect(SettingsService.deepgramApiKey, '');
+      SettingsService.geminiApiKey = '';
+      expect(SettingsService.geminiApiKey, '');
 
       await Future<void>.delayed(Duration.zero);
 
-      expect(store.values.containsKey('deepgram_api_key'), isFalse);
+      expect(store.values.containsKey('gemini_api_key'), isFalse);
     });
 
     test('a partly failed migration writes nothing back and stays unflagged', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'deepgram_api_key': 'dg-legacy',
+        'gemini_api_key': 'gm-legacy',
         'openai_api_key': 'oa-legacy',
       });
-      final store = InMemorySecretStore()..failWritesFor.add('openai_api_key');
+      final store = InMemorySecretStore()..failWritesFor.add('gemini_api_key');
 
       await SettingsService.init(secretStore: store);
 
       // The key that made it across is in the secure store, but because the
       // second write threw, neither plaintext value is deleted and the flag
       // stays false so the next launch retries.
-      expect(store.values['deepgram_api_key'], 'dg-legacy');
-      expect(store.values.containsKey('openai_api_key'), isFalse);
+      expect(store.values['openai_api_key'], 'oa-legacy');
+      expect(store.values.containsKey('gemini_api_key'), isFalse);
       expect(SettingsService.secureKeysMigrated, isFalse);
 
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('deepgram_api_key'), 'dg-legacy');
+      expect(prefs.getString('gemini_api_key'), 'gm-legacy');
       expect(prefs.getString('openai_api_key'), 'oa-legacy');
     });
 
     test('a migration that failed once completes on the next launch', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'deepgram_api_key': 'dg-legacy',
+        'gemini_api_key': 'gm-legacy',
         'openai_api_key': 'oa-legacy',
       });
       final store = InMemorySecretStore()..failing = true;
@@ -212,32 +206,32 @@ void main() {
       store.failing = false;
       await SettingsService.init(secretStore: store);
 
-      expect(SettingsService.deepgramApiKey, 'dg-legacy');
+      expect(SettingsService.geminiApiKey, 'gm-legacy');
       expect(SettingsService.openaiApiKey, 'oa-legacy');
-      expect(store.values['deepgram_api_key'], 'dg-legacy');
+      expect(store.values['gemini_api_key'], 'gm-legacy');
       expect(store.values['openai_api_key'], 'oa-legacy');
       expect(SettingsService.secureKeysMigrated, isTrue);
 
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('deepgram_api_key'), isNull);
+      expect(prefs.getString('gemini_api_key'), isNull);
       expect(prefs.getString('openai_api_key'), isNull);
     });
 
     test('a failing secret store does not throw and leaves legacy prefs untouched', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'deepgram_api_key': 'dg-legacy',
+        'gemini_api_key': 'gm-legacy',
         'openai_api_key': 'oa-legacy',
       });
       final store = InMemorySecretStore()..failing = true;
 
       await SettingsService.init(secretStore: store);
 
-      expect(SettingsService.deepgramApiKey, '');
+      expect(SettingsService.geminiApiKey, '');
       expect(SettingsService.openaiApiKey, '');
       expect(SettingsService.secureKeysMigrated, isFalse);
 
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('deepgram_api_key'), 'dg-legacy');
+      expect(prefs.getString('gemini_api_key'), 'gm-legacy');
       expect(prefs.getString('openai_api_key'), 'oa-legacy');
     });
   });
@@ -248,13 +242,13 @@ void main() {
       await SettingsService.init(secretStore: InMemorySecretStore());
     }
 
-    test('defaults to English, independently of the Deepgram language',
+    test('defaults to English, independently of the language preference',
         () async {
       await boot(<String, Object>{'language': 'de'});
 
       expect(SettingsService.localSttLanguage, 'en');
       expect(SettingsService.language, 'de',
-          reason: 'the cloud language is a separate preference');
+          reason: 'the two are separate preferences');
     });
 
     test('setting to ko persists and reads back', () async {
@@ -535,24 +529,41 @@ void main() {
       await SettingsService.init(secretStore: InMemorySecretStore());
 
       SettingsService.openaiModel = 'some-unknown-model';
-      SettingsService.deepgramMinutesUsed = 5.0;
 
       expect(SettingsService.totalApiCost, isNull);
     });
 
-    test('totalApiCost sums deepgramCost and llmCost when both are known',
+    test('totalApiCost is the llmCost alone since the Deepgram removal',
         () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       await SettingsService.init(secretStore: InMemorySecretStore());
 
-      SettingsService.deepgramModel = 'nova-2';
-      SettingsService.deepgramMinutesUsed = 10.0;
       SettingsService.openaiModel = 'gpt-4.1-mini';
       SettingsService.openaiInputTokens = 1000000;
       SettingsService.openaiOutputTokens = 1000000;
 
-      final expected = 10.0 * 0.0059 + (0.40 + 1.60);
-      expect(SettingsService.totalApiCost, closeTo(expected, 1e-9));
+      expect(SettingsService.totalApiCost, closeTo(0.40 + 1.60, 1e-9));
+    });
+
+    test('a stored Deepgram key is inert: never loaded, never migrated',
+        () async {
+      // The Deepgram path is removed, so its secret has no reader left.
+      // A legacy plaintext copy is still cleaned out of prefs by the
+      // migration's removals, but the value itself goes nowhere.
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'deepgram_api_key': 'dg-legacy',
+      });
+      final store = InMemorySecretStore({
+        'deepgram_api_key': 'dg-secure',
+      });
+
+      await SettingsService.init(secretStore: store);
+
+      expect(SettingsService.hasGeminiKey, isFalse);
+      expect(store.values['deepgram_api_key'], 'dg-secure',
+          reason: 'left untouched in the store, simply never read');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('deepgram_api_key'), isNull);
     });
   });
 
@@ -614,7 +625,7 @@ void main() {
       expect(SettingsService.appLocaleTag, isNull);
     });
 
-    test('is independent of the Deepgram transcription language', () async {
+    test('is independent of the transcription language', () async {
       // The two answer different questions: a user can read a Korean UI while
       // dictating English.
       SharedPreferences.setMockInitialValues(<String, Object>{});

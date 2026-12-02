@@ -197,8 +197,8 @@ void main() {
   });
 
   group('AppDatabase schema v7', () {
-    test('the declared version is 7', () {
-      expect(AppDatabase.schemaVersion, 7);
+    test('the declared version is 8', () {
+      expect(AppDatabase.schemaVersion, 8);
     });
 
     test('a v6 database gains recordings and egress_log', () async {
@@ -236,6 +236,55 @@ void main() {
           'held',
         ]),
       );
+    });
+
+    test('a v7 recordings table gains the routing columns', () async {
+      final db = await databaseFactory.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      addTearDown(db.close);
+      // The v7 shape of the table, written out rather than created
+      // through the current code so the test keeps describing the
+      // upgrade a real v7 install performs.
+      await db.execute('''
+        CREATE TABLE recordings (
+          id TEXT PRIMARY KEY,
+          conversation_id TEXT,
+          source TEXT NOT NULL,
+          audio_path TEXT NOT NULL,
+          recorded_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL,
+          state TEXT NOT NULL DEFAULT 'captured',
+          state_error TEXT,
+          duration_seconds REAL,
+          size_bytes INTEGER,
+          transcribed_at INTEGER,
+          audio_deleted_at INTEGER,
+          held INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      await db.insert('recordings', {
+        'id': 'r1',
+        'source': 'sdcard',
+        'audio_path': '/tmp/r1.bin',
+        'recorded_at': 1000,
+        'created_at': 1000,
+        'state': 'captured',
+      });
+
+      // Replayed, like every step.
+      await AppDatabase.migrate(db, 7, AppDatabase.schemaVersion);
+      await AppDatabase.migrate(db, 7, AppDatabase.schemaVersion);
+
+      expect(
+        (await _columns(db, 'recordings')).keys,
+        containsAll(<String>['private', 'kept', 'attempts']),
+      );
+      final rows = await db.query('recordings');
+      expect(rows.single['private'], 0);
+      expect(rows.single['kept'], 0);
+      expect(rows.single['attempts'], 0);
     });
 
     test('createPendingFinalizationsTable creates the queue table on its own',

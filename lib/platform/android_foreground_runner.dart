@@ -91,8 +91,9 @@ class AndroidForegroundRunner implements BackgroundRunner {
         // A partial wake lock keeps the CPU available for the BLE and
         // transcription callbacks with the screen off (docs/03 §5 item 4).
         allowWakeLock: true,
-        // Wi-Fi stays under the system's control; Deepgram traffic tolerates
-        // Doze deferrals and a Wi-Fi lock costs battery for hours at a time.
+        // Wi-Fi stays under the system's control; transcription traffic
+        // tolerates Doze deferrals and a Wi-Fi lock costs battery for
+        // hours at a time.
         allowWifiLock: false,
         // Boot start is explicitly out of scope for v1 (docs/03 §5).
         autoRunOnBoot: false,

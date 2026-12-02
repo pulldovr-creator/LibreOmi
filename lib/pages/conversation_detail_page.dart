@@ -118,28 +118,79 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
                                 Icons.lock_outline,
                                 l10n.conversation_recording_held,
                               ),
+                            if (recording.isPrivate)
+                              _recordingFact(
+                                Icons.cloud_off_outlined,
+                                l10n.conversation_recording_private,
+                              ),
+                            if (recording.isKept)
+                              _recordingFact(
+                                Icons.bookmark_outline,
+                                l10n.conversation_recording_kept,
+                              ),
                           ],
                         ),
-                        // The manual half of the quiet-window setting
-                        // (SPEC §6, decision 5): hold this recording on
-                        // the phone, or release a hold — the user's
-                        // explicit act, and the only way a hold ends.
-                        TextButton.icon(
-                          onPressed: () => library.setRecordingHeld(
-                            widget.conversation.id,
-                            !recording.isHeld,
-                          ),
-                          icon: Icon(
-                            recording.isHeld
-                                ? Icons.lock_open_outlined
-                                : Icons.lock_outline,
-                            size: 16,
-                          ),
-                          label: Text(
-                            recording.isHeld
-                                ? l10n.conversation_recording_releaseAction
-                                : l10n.conversation_recording_holdAction,
-                          ),
+                        // The recording's three marks, each the user's
+                        // explicit act: the hold (the manual half of
+                        // the quiet-window setting, SPEC §6 decision 5),
+                        // private (never uploaded — the router sends it
+                        // to the on-device backend instead), and kept
+                        // (the accurate-model route, decision 2).
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => library.setRecordingHeld(
+                                widget.conversation.id,
+                                !recording.isHeld,
+                              ),
+                              icon: Icon(
+                                recording.isHeld
+                                    ? Icons.lock_open_outlined
+                                    : Icons.lock_outline,
+                                size: 16,
+                              ),
+                              label: Text(
+                                recording.isHeld
+                                    ? l10n.conversation_recording_releaseAction
+                                    : l10n.conversation_recording_holdAction,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => library.setRecordingPrivate(
+                                widget.conversation.id,
+                                !recording.isPrivate,
+                              ),
+                              icon: Icon(
+                                recording.isPrivate
+                                    ? Icons.cloud_outlined
+                                    : Icons.cloud_off_outlined,
+                                size: 16,
+                              ),
+                              label: Text(
+                                recording.isPrivate
+                                    ? l10n.conversation_recording_unmarkPrivateAction
+                                    : l10n.conversation_recording_markPrivateAction,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => library.setRecordingKept(
+                                widget.conversation.id,
+                                !recording.isKept,
+                              ),
+                              icon: Icon(
+                                recording.isKept
+                                    ? Icons.bookmark
+                                    : Icons.bookmark_outline,
+                                size: 16,
+                              ),
+                              label: Text(
+                                recording.isKept
+                                    ? l10n.conversation_recording_unmarkKeptAction
+                                    : l10n.conversation_recording_markKeptAction,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

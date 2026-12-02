@@ -82,6 +82,33 @@ class LibraryController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Marks the recording behind [conversationId] private — never
+  /// uploaded, transcribed on-device instead (Phase 2) — or clears the
+  /// mark. Same shape as [setRecordingHeld]: the repo write, then the
+  /// in-memory copy the pages read.
+  Future<void> setRecordingPrivate(
+    String conversationId,
+    bool isPrivate,
+  ) async {
+    final recording = _recordingsByConversation[conversationId];
+    if (recording == null) return;
+    await RecordingRepo(await _database())
+        .setPrivate(recording.id, isPrivate);
+    recording.isPrivate = isPrivate;
+    notifyListeners();
+  }
+
+  /// Marks the recording behind [conversationId] kept — it takes the
+  /// accurate-model route when the transcription router drains it
+  /// (SPEC §6, decision 2) — or clears the mark.
+  Future<void> setRecordingKept(String conversationId, bool kept) async {
+    final recording = _recordingsByConversation[conversationId];
+    if (recording == null) return;
+    await RecordingRepo(await _database()).setKept(recording.id, kept);
+    recording.isKept = kept;
+    notifyListeners();
+  }
+
   List<Memory> _memories = [];
   List<Memory> get memories => _memories;
 

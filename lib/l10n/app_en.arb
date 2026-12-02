@@ -2055,6 +2055,10 @@
   "@sessionController_deepgramKeyNotConfiguredError": {
     "description": "Error shown when importing a synced SD-card recording with cloud transcription and no Deepgram API key configured"
   },
+  "sessionController_recordingHeldError": "This recording is held on this phone. Release the hold before processing it.",
+  "@sessionController_recordingHeldError": {
+    "description": "Error shown when processing a synced recording that is held (quiet window or manual hold)"
+  },
   "conversationDetail_dateTimeFormat": "{date} at {time}",
   "@conversationDetail_dateTimeFormat": {
     "description": "Joins a conversation's already-formatted date and time in the detail header",
@@ -2138,5 +2142,151 @@
   "settings_import_notJsonObjectError": "The file is not a JSON object.",
   "@settings_import_notJsonObjectError": {
     "description": "Reason shown when a picked backup file parses as JSON but is not an object at the top level"
+  },
+  "settings_data_retentionTitle": "Keep raw audio",
+  "@settings_data_retentionTitle": {
+    "description": "Title of the raw-audio retention setting in Settings > Data"
+  },
+  "settings_data_retentionSubtitleDays": "Audio is deleted {days} days after it is transcribed",
+  "@settings_data_retentionSubtitleDays": {
+    "description": "Subtitle of the retention setting when a day count is chosen",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "settings_data_retentionSubtitleForever": "Audio is kept until you delete it",
+  "@settings_data_retentionSubtitleForever": {
+    "description": "Subtitle of the retention setting when audio is kept forever"
+  },
+  "settings_retention_dialogTitle": "Keep raw audio after transcription",
+  "@settings_retention_dialogTitle": {
+    "description": "Title of the dialog that picks the raw-audio retention period"
+  },
+  "settings_retention_optionDays": "{days} days",
+  "@settings_retention_optionDays": {
+    "description": "One retention period option, in days",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "settings_retention_optionForever": "Forever",
+  "@settings_retention_optionForever": {
+    "description": "Retention option that keeps raw audio indefinitely"
+  },
+  "settings_privacy_egressTitle": "Egress log",
+  "@settings_privacy_egressTitle": {
+    "description": "Title of the egress log row in Settings > Privacy"
+  },
+  "settings_privacy_egressSubtitle": "Everything the app has sent from this phone, recorded before each send",
+  "@settings_privacy_egressSubtitle": {
+    "description": "Subtitle of the egress log row in Settings > Privacy"
+  },
+  "settings_privacy_quietWindowsTitle": "Quiet windows",
+  "@settings_privacy_quietWindowsTitle": {
+    "description": "Title of the quiet windows row in Settings > Privacy"
+  },
+  "settings_privacy_quietWindowsSubtitle": "Audio recorded during a quiet window is held on this phone, unsent",
+  "@settings_privacy_quietWindowsSubtitle": {
+    "description": "Subtitle of the quiet windows row in Settings > Privacy"
+  },
+  "quietWindows_title": "Quiet windows",
+  "@quietWindows_title": {
+    "description": "App bar title of the quiet windows settings page"
+  },
+  "quietWindows_emptyTitle": "No quiet windows",
+  "@quietWindows_emptyTitle": {
+    "description": "Headline on the quiet windows page when no window has been added"
+  },
+  "quietWindows_emptySubtitle": "Add a window — school hours, say — and audio recorded during it stays on this phone, held for your review instead of being processed or sent.",
+  "@quietWindows_emptySubtitle": {
+    "description": "Explanation under the empty quiet windows headline"
+  },
+  "quietWindows_addButton": "Add window",
+  "@quietWindows_addButton": {
+    "description": "Button that adds a new quiet window"
+  },
+  "quietWindows_startLabel": "Starts",
+  "@quietWindows_startLabel": {
+    "description": "Label for a quiet window's start time"
+  },
+  "quietWindows_endLabel": "Ends",
+  "@quietWindows_endLabel": {
+    "description": "Label for a quiet window's end time"
+  },
+  "quietWindows_deleteTooltip": "Delete window",
+  "@quietWindows_deleteTooltip": {
+    "description": "Tooltip of the button that deletes a quiet window"
+  },
+  "quietWindows_crossesMidnight": "Runs past midnight into the next day",
+  "@quietWindows_crossesMidnight": {
+    "description": "Note under a quiet window whose end time is not after its start time"
+  },
+  "quietWindows_everyDay": "Every day",
+  "@quietWindows_everyDay": {
+    "description": "Summary of a quiet window that starts on all seven days"
+  },
+  "quietWindows_weekdays": "Weekdays",
+  "@quietWindows_weekdays": {
+    "description": "Summary of a quiet window that starts Monday to Friday"
+  },
+  "quietWindows_weekends": "Weekends",
+  "@quietWindows_weekends": {
+    "description": "Summary of a quiet window that starts Saturday and Sunday"
+  },
+  "egress_title": "Egress log",
+  "@egress_title": {
+    "description": "App bar title of the egress log page"
+  },
+  "egress_emptyTitle": "Nothing has left this phone",
+  "@egress_emptyTitle": {
+    "description": "Headline on the egress log page when no send has ever been recorded"
+  },
+  "egress_emptySubtitle": "Every send is written here before it happens. When the app sends audio or a transcript anywhere, it will appear in this list.",
+  "@egress_emptySubtitle": {
+    "description": "Explanation under the empty egress log headline"
+  },
+  "conversation_state_captured": "Audio saved — not processed yet",
+  "@conversation_state_captured": {
+    "description": "Pipeline state label: the recording's audio is stored and nothing has processed it"
+  },
+  "conversation_state_queued": "Waiting to process",
+  "@conversation_state_queued": {
+    "description": "Pipeline state label: the recording is stored and waiting for a processing pass"
+  },
+  "conversation_state_transcribing": "Transcribing…",
+  "@conversation_state_transcribing": {
+    "description": "Pipeline state label: a transcription pass is running"
+  },
+  "conversation_state_done": "Processed",
+  "@conversation_state_done": {
+    "description": "Pipeline state label: the transcript of record exists"
+  },
+  "conversation_state_failed": "Processing failed",
+  "@conversation_state_failed": {
+    "description": "Pipeline state label: the last processing pass failed"
+  },
+  "conversation_recording_held": "Held on this phone",
+  "@conversation_recording_held": {
+    "description": "Note on a conversation whose audio is held: never auto-deleted, never sent"
+  },
+  "conversation_recording_holdAction": "Hold this recording",
+  "@conversation_recording_holdAction": {
+    "description": "Button on the conversation detail page that holds the recording on this phone"
+  },
+  "conversation_recording_releaseAction": "Release hold",
+  "@conversation_recording_releaseAction": {
+    "description": "Button on the conversation detail page that releases a recording's hold"
+  },
+  "conversation_recording_audioKept": "Audio kept on this phone",
+  "@conversation_recording_audioKept": {
+    "description": "Note on a conversation whose raw audio file is still stored"
+  },
+  "conversation_recording_audioDeleted": "Audio deleted by the retention setting",
+  "@conversation_recording_audioDeleted": {
+    "description": "Note on a conversation whose raw audio the retention sweep deleted"
   }
 }

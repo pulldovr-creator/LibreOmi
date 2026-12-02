@@ -7,5 +7,7 @@ library;
 export 'models/chat_message.dart';
 export 'models/conversation.dart';
 export 'models/memory.dart';
+export 'models/quiet_window.dart';
+export 'models/recording.dart';
 export 'models/task.dart';
 export 'models/transcript_segment.dart';

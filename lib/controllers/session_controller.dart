@@ -40,6 +40,7 @@ import '../services/notification_service.dart';
 import '../services/settings_service.dart';
 import '../session/conversation_finalizer.dart';
 import '../session/recording_session.dart';
+import '../session/recording_store.dart';
 import '../session/sdcard_import.dart';
 import '../session/session_state.dart';
 import '../transcription/deepgram_prerecorded.dart';
@@ -59,10 +60,20 @@ class SessionController extends ChangeNotifier {
     BackgroundRunner? backgroundRunner,
     FinalizationQueue? finalizationQueue,
     RecordingSession? session,
+    RecordingStore? recordingStore,
     Duration? reconnectGraceWindowOverride,
   })  : _deviceManager = deviceManager,
         _chat = chat,
         _backgroundRunner = backgroundRunner ?? createBackgroundRunner(),
+        _recordingStore = recordingStore ??
+            RecordingStore(
+              database: AppDatabase.instance,
+              recordingsDirectory: _defaultRecordingsDirectory,
+              // The store asks this at the moment a recording arrives;
+              // wiring it here keeps `session/` free of SettingsService
+              // (docs/03-architecture.md §1).
+              quietWindows: () => SettingsService.quietWindows,
+            ),
         _reconnectGraceWindow = reconnectGraceWindowOverride ?? reconnectGraceWindow {
     _finalizer = ConversationFinalizer(
       database: AppDatabase.instance,
@@ -75,6 +86,7 @@ class SessionController extends ChangeNotifier {
       finalizer: _finalizer,
       transcriberFactory: _buildFileTranscriber,
       temporaryDirectory: getTemporaryDirectory,
+      onConversationCreated: (id) => _lastImportedConversationId = id,
     );
     _finalizationQueue = finalizationQueue ??
         FinalizationQueue(
@@ -88,6 +100,11 @@ class SessionController extends ChangeNotifier {
           llmClientFactory: _newLlmClient,
           device: () => _deviceManager.current,
           feedback: const _PlatformSessionFeedback(),
+          // Storage-first capture (Phase 1): the store keeps every
+          // conversation's audio and pipeline state. Only wired when this
+          // controller builds the session — an injected session (tests)
+          // keeps whatever sink it was built with.
+          audioSink: _recordingStore,
           // A single tap on an idle session means "record and ask"; only this
           // class knows how to bring the foreground service up first.
           onStartRequested: startListening,
@@ -117,6 +134,17 @@ class SessionController extends ChangeNotifier {
   /// finalize (LO-51). Holds no state between imports; the transcriber is
   /// built per import from the settings in force at that moment.
   late final SdCardImporter _sdCardImporter;
+
+  /// The recording store (Phase 1): live captures write their audio and
+  /// pipeline state through it as the session's sink, and drained SD-card
+  /// recordings register into it. See `session/recording_store.dart`.
+  final RecordingStore _recordingStore;
+
+  /// The conversation the most recent SD-card import created, reported by
+  /// the importer's callback so [processLocalAudioFile] can link the
+  /// stored recording to it. Imports are user-triggered one at a time
+  /// from the SD-card page, so a single slot is enough.
+  String? _lastImportedConversationId;
 
   /// The session state machine (`docs/03-architecture.md` §4). Everything
   /// this controller used to do between "audio is flowing" and "the
@@ -252,6 +280,24 @@ class SessionController extends ChangeNotifier {
   Future<void> init() async {
     _finalizationQueue.start();
     _drainFinalizationQueue();
+    await _runRecordingStoreHousekeeping();
+  }
+
+  /// Startup housekeeping for the recording store (Phase 1): recordings a
+  /// dead process left claiming to be transcribing go back to queued,
+  /// and audio past the retention setting is deleted. Guarded as a
+  /// whole: housekeeping must never keep the app from starting, and a
+  /// store that cannot run today simply runs at the next launch instead.
+  Future<void> _runRecordingStoreHousekeeping() async {
+    try {
+      await _recordingStore.recoverInterrupted();
+      await _recordingStore.runRetention(
+        retentionDays: SettingsService.audioRetentionDays,
+        now: DateTime.now(),
+      );
+    } catch (e) {
+      debugPrint('Recording store housekeeping failed: $e');
+    }
   }
 
   /// Kicks the queue without letting its failure escape into the app zone.
@@ -670,7 +716,84 @@ class SessionController extends ChangeNotifier {
   /// could never become a conversation with a summary.
   Future<String> processLocalAudioFile(String filePath) async {
     debugPrint('Processing local audio file: $filePath');
-    return _sdCardImporter.import(filePath);
+
+    // Phase 1: the recording is in the store before it is processed, so
+    // its pipeline state covers the import. Registration is idempotent,
+    // so this also covers a file whose sync-time registration was missed.
+    // A store failure must not cost the import itself, so this block is
+    // guarded and the import below runs either way.
+    Recording? recording;
+    try {
+      recording = await _recordingStore.recordingForPath(filePath) ??
+          await _recordingStore.registerDrainedRecording(
+            audioPath: filePath,
+            recordedAt: recordingStartFromFileName(filePath) ??
+                (await File(filePath).stat()).modified,
+          );
+    } catch (e) {
+      debugPrint('Recording store registration failed for $filePath: $e');
+    }
+
+    // Held audio is never processed (SPEC §6, decision 5): it stays on
+    // the phone, unsent, until the user releases the hold by hand. This
+    // is the one Phase 1 flow that would otherwise advance a stored
+    // recording into transcription on its own, so the gate is here —
+    // before the state moves — rather than in the importer, which
+    // cannot tell a held recording from any other file.
+    if (recording != null && recording.isHeld) {
+      throw SdCardImportException(
+        L10n.current.sessionController_recordingHeldError,
+      );
+    }
+
+    if (recording != null) {
+      try {
+        await _recordingStore.markTranscribing(recording.id);
+      } catch (e) {
+        debugPrint('Recording store state update failed for $filePath: $e');
+      }
+    }
+
+    _lastImportedConversationId = null;
+    try {
+      final transcript = await _sdCardImporter.import(filePath);
+      if (recording != null) {
+        await _recordingStore.markDone(
+          recording.id,
+          conversationId: _lastImportedConversationId,
+        );
+      }
+      return transcript;
+    } catch (e) {
+      if (recording != null) {
+        try {
+          await _recordingStore.markFailed(recording.id, '$e');
+        } catch (storeError) {
+          debugPrint('Recording store failure update failed: $storeError');
+        }
+      }
+      rethrow;
+    }
+  }
+
+  /// Registers a recording an SD-card sync just landed with the recording
+  /// store (Phase 1), so it carries pipeline state from the moment it
+  /// arrives. Wired to `SdCardController.onFileSynced` in `main.dart`.
+  /// Never throws: the file is on the phone whether or not the row was
+  /// written, and [processLocalAudioFile] registers on demand as a
+  /// backstop.
+  Future<void> registerDrainedRecording(
+    String filePath,
+    DateTime recordedAt,
+  ) async {
+    try {
+      await _recordingStore.registerDrainedRecording(
+        audioPath: filePath,
+        recordedAt: recordedAt,
+      );
+    } catch (e) {
+      debugPrint('Failed to register drained recording $filePath: $e');
+    }
   }
 
   /// Builds the [FileTranscriber] the current settings ask for.
@@ -779,6 +902,15 @@ class SessionController extends ChangeNotifier {
     _audioPlayerInstance?.dispose();
     super.dispose();
   }
+}
+
+/// Where live-capture WAV files live: `<application support>/recordings/`
+/// (docs/04-android-platform-notes.md §8). Excluded from Android backup
+/// alongside the SD-card directory: raw audio leaving through backup
+/// would be egress with no log entry (design principle 2).
+Future<Directory> _defaultRecordingsDirectory() async {
+  final support = await getApplicationSupportDirectory();
+  return Directory('${support.path}/recordings');
 }
 
 /// The production [SessionFeedback]: phone haptics through `flutter/services`

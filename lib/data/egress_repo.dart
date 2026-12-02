@@ -29,8 +29,8 @@ class EgressEntry {
   final DateTime occurredAt;
 
   /// Where the bytes went, in the sender's own terms (`gemini-batch`,
-  /// `drive-drop`, …). Free text on purpose: the router that writes these
-  /// rows does not exist yet, and a closed enum would have to guess its
+  /// `drive-drop`, …). Free text on purpose: new senders name their own
+  /// destinations, and a closed enum would have to guess their
   /// vocabulary.
   final String destination;
 

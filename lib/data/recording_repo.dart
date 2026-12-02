@@ -83,6 +83,7 @@ class RecordingRepo {
     String? conversationId,
     double? durationSeconds,
     int? sizeBytes,
+    int? attempts,
   }) async {
     final values = <String, Object?>{'state': state.wireName};
     if (clearStateError) {
@@ -96,6 +97,7 @@ class RecordingRepo {
     if (conversationId != null) values['conversation_id'] = conversationId;
     if (durationSeconds != null) values['duration_seconds'] = durationSeconds;
     if (sizeBytes != null) values['size_bytes'] = sizeBytes;
+    if (attempts != null) values['attempts'] = attempts;
     await _db.update(
       'recordings',
       values,
@@ -108,6 +110,28 @@ class RecordingRepo {
     await _db.update(
       'recordings',
       {'held': held ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Marks a recording private (never sent to a cloud backend) or
+  /// clears the mark. The router reads the flag when it picks a route.
+  Future<void> setPrivate(String id, bool isPrivate) async {
+    await _db.update(
+      'recordings',
+      {'private': isPrivate ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Marks a recording kept (the accurate-model route) or clears the
+  /// mark.
+  Future<void> setKept(String id, bool kept) async {
+    await _db.update(
+      'recordings',
+      {'kept': kept ? 1 : 0},
       where: 'id = ?',
       whereArgs: [id],
     );

@@ -24,7 +24,10 @@ class AppDatabase {
   ///   back in (LO-65).
   /// * v7 added `recordings` and `egress_log`, the local store of the
   ///   storage-first capture pipeline (custom-client spec, Phase 1).
-  static const int schemaVersion = 7;
+  /// * v8 added `recordings.private` (never cloud), `recordings.kept`
+  ///   (the accurate-model route) and `recordings.attempts` (the
+  ///   transcription router's failure count), Phase 2.
+  static const int schemaVersion = 8;
 
   static Database? _database;
 
@@ -142,6 +145,9 @@ class AppDatabase {
       await createRecordingsTable(db);
       await createEgressLogTable(db);
     }
+    if (oldVersion < 8) {
+      await _addRecordingRoutingColumns(db);
+    }
   }
 
   /// The stored recordings of the storage-first pipeline: one row per
@@ -166,9 +172,35 @@ class AppDatabase {
         size_bytes INTEGER,
         transcribed_at INTEGER,
         audio_deleted_at INTEGER,
-        held INTEGER NOT NULL DEFAULT 0
+        held INTEGER NOT NULL DEFAULT 0,
+        private INTEGER NOT NULL DEFAULT 0,
+        kept INTEGER NOT NULL DEFAULT 0,
+        attempts INTEGER NOT NULL DEFAULT 0
       )
     ''');
+  }
+
+  /// Adds the Phase 2 routing columns to a `recordings` table created
+  /// by schema v7. Each column is probed first (`ALTER TABLE` has no
+  /// `IF NOT EXISTS`), so replaying the step after an interrupted
+  /// upgrade is harmless, and every existing row reads as not private,
+  /// not kept, never attempted — the values the model defaults to.
+  static Future<void> _addRecordingRoutingColumns(Database db) async {
+    if (!await _hasColumn(db, 'recordings', 'private')) {
+      await db.execute(
+        'ALTER TABLE recordings ADD COLUMN private INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (!await _hasColumn(db, 'recordings', 'kept')) {
+      await db.execute(
+        'ALTER TABLE recordings ADD COLUMN kept INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (!await _hasColumn(db, 'recordings', 'attempts')) {
+      await db.execute(
+        'ALTER TABLE recordings ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0',
+      );
+    }
   }
 
   /// The egress log (design principle 2: every byte that leaves the phone

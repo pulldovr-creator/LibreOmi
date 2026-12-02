@@ -200,12 +200,6 @@ class _StatsPageState extends State<StatsPage> {
                       ),
                       const SizedBox(height: 8),
                       _DetailRow(
-                        icon: Icons.graphic_eq,
-                        label: l10n.stats_deepgramLabel(SettingsService.deepgramMinutesUsed.toStringAsFixed(1)),
-                        value: '\$${SettingsService.deepgramCost.toStringAsFixed(4)}',
-                      ),
-                      const Divider(),
-                      _DetailRow(
                         icon: Icons.smart_toy_outlined,
                         label: l10n.stats_llmLabel(_formatTokens(SettingsService.openaiInputTokens + SettingsService.openaiOutputTokens)),
                         value: SettingsService.llmCost == null

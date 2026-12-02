@@ -58,6 +58,15 @@ class SdCardSyncServiceFileStore implements SyncedFileStore {
 /// delegates to `session/sdcard_import.dart`.
 typedef ProcessAudioFile = Future<String> Function(String filePath);
 
+/// Told that a sync landed a recording on the phone: its path and when it
+/// was recorded. In production this registers the file with the recording
+/// store (Phase 1), so a drained recording carries pipeline state from
+/// the moment it arrives rather than from when somebody processes it.
+typedef FileSyncedCallback = Future<void> Function(
+  String filePath,
+  DateTime recordedAt,
+);
+
 /// Where one synced recording is in the import pipeline.
 ///
 /// [summarizing] covers the step between "the transcript exists" and "the
@@ -110,12 +119,14 @@ class SdCardController extends ChangeNotifier {
     Listenable? deviceChanges,
     SyncedFileStore fileStore = const SdCardSyncServiceFileStore(),
     Future<void> Function()? onConversationImported,
+    FileSyncedCallback? onFileSynced,
   })  : _syncService = syncService,
         _hasStorage = hasStorage,
         _processFile = processFile,
         _fileStore = fileStore,
         _deviceChanges = deviceChanges,
-        _onConversationImported = onConversationImported {
+        _onConversationImported = onConversationImported,
+        _onFileSynced = onFileSynced {
     // The service only exists once a device with storage is connected, so the
     // page's "not supported" view has to follow `DeviceController`.
     _deviceChanges?.addListener(_onDeviceChanged);
@@ -127,6 +138,7 @@ class SdCardController extends ChangeNotifier {
   final SyncedFileStore _fileStore;
   final Listenable? _deviceChanges;
   final Future<void> Function()? _onConversationImported;
+  final FileSyncedCallback? _onFileSynced;
 
   bool _disposed = false;
 
@@ -316,6 +328,28 @@ class SdCardController extends ChangeNotifier {
     );
 
     if (syncedPath != null) {
+      // `syncedPath` is written by the sync callbacks, so the compiler
+      // cannot promote it; the null check above is the real guard.
+      final path = syncedPath!;
+      final synced = _onFileSynced;
+      if (synced != null) {
+        // The WAL's start is when the pendant began recording, recovered
+        // the same way the importer recovers it from the file name. A
+        // failure here must not fail the sync — the file is on the phone
+        // either way, and processing registers it on demand if this
+        // registration was missed.
+        final wal = service.currentWal;
+        try {
+          await synced(
+            path,
+            wal != null
+                ? DateTime.fromMillisecondsSinceEpoch(wal.timerStart * 1000)
+                : DateTime.now(),
+          );
+        } catch (e) {
+          debugPrint('Failed to register the synced recording: $e');
+        }
+      }
       await refreshSyncedFiles();
       await refreshPending();
     }

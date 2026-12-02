@@ -14,6 +14,7 @@ import '../data/conversation_repo.dart';
 import '../data/db.dart';
 import '../data/export_import.dart';
 import '../data/memory_repo.dart';
+import '../data/recording_repo.dart';
 import '../data/task_repo.dart';
 import '../core/models.dart';
 import '../services/notification_ids.dart';
@@ -51,6 +52,36 @@ class LibraryController extends ChangeNotifier {
   List<Conversation> _conversations = [];
   List<Conversation> get conversations => _conversations;
 
+  /// Stored recordings by the conversation they belong to (Phase 1), for
+  /// the pipeline state the list and detail pages show. Recordings with
+  /// no conversation yet (a drained file nobody has processed) are not
+  /// in this map — nothing in the library displays them yet.
+  Map<String, Recording> _recordingsByConversation = {};
+
+  /// The stored recording behind [conversationId], or null when the
+  /// conversation has none (it predates storage-first capture, or its
+  /// capture was discarded).
+  Recording? recordingFor(String conversationId) =>
+      _recordingsByConversation[conversationId];
+
+  /// Holds the recording behind [conversationId] on this phone, or
+  /// releases the hold (SPEC §6, decision 5 — the manual half of the
+  /// quiet-window setting).
+  ///
+  /// The write is `RecordingRepo.setHeld`, the same one
+  /// `RecordingStore.setHeld` performs; it lives here rather than on
+  /// the store because this controller owns the conversation →
+  /// recording map the pages read, and the store's own copy is owned by
+  /// `SessionController`. Releasing is always this explicit call:
+  /// nothing in the app releases a hold on its own.
+  Future<void> setRecordingHeld(String conversationId, bool held) async {
+    final recording = _recordingsByConversation[conversationId];
+    if (recording == null) return;
+    await RecordingRepo(await _database()).setHeld(recording.id, held);
+    recording.isHeld = held;
+    notifyListeners();
+  }
+
   List<Memory> _memories = [];
   List<Memory> get memories => _memories;
 
@@ -60,8 +91,28 @@ class LibraryController extends ChangeNotifier {
   // === Conversations Methods ===
 
   Future<void> loadConversations() async {
-    _conversations = await ConversationRepo(await _database()).all();
+    final db = await _database();
+    _conversations = await ConversationRepo(db).all();
+    await _loadRecordings(db);
     notifyListeners();
+  }
+
+  /// Reloads the recording-state map alongside the conversations. A
+  /// failure here (a database an older build left behind, say) must not
+  /// take the conversation list down with it: the states are decoration
+  /// on the list, not the list itself.
+  Future<void> _loadRecordings(Database db) async {
+    try {
+      final recordings = await RecordingRepo(db).all();
+      _recordingsByConversation = {
+        for (final recording in recordings)
+          if (recording.conversationId != null)
+            recording.conversationId!: recording,
+      };
+    } catch (e) {
+      debugPrint('Failed to load recording states: $e');
+      _recordingsByConversation = {};
+    }
   }
 
   Future<void> deleteConversation(String id) async {

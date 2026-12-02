@@ -3,10 +3,11 @@
   Auto Backup rules for Android 11 and below (android:fullBackupContent).
   See docs/04-android-platform-notes.md §9.
 
-  Everything not listed here is still backed up: the conversation database in
-  `databases/` is the point of having backup on at all, so `allowBackup` stays
-  at its default of true and only the credential-bearing SharedPreferences
-  files are carved out.
+  Everything not listed here is still backed up, and `allowBackup` stays at
+  its default of true. What is carved out: the credential-bearing
+  SharedPreferences files, the downloaded model files, the raw audio, and —
+  since Phase 1 (SPEC §6, decision 4) — the conversation database itself.
+  Backup stays ON for the app; the database does not ride along.
 
   The FlutterSecure* entries are what flutter_secure_storage 10.3.1 writes on
   Android with the default options: `FlutterSecureStorage` holds the
@@ -33,6 +34,18 @@
   (`file` domain: `PathUtils.getFilesDir()` on Android). Those are ~90-290 MB of
   re-downloadable weights per model; backing them up would blow the backup
   quota for data a tap in Settings → Models fetches again.
+
+  `path="recordings"` and `path="sdcard"` (Phase 1) exclude the raw audio
+  under the same support directory: live-capture WAVs in `recordings/` and
+  synced pendant recordings in `sdcard/`. Audio leaving through backup
+  would be egress with no egress-log entry (design principle 2), and
+  hours of WAV would blow the quota the same way the models would.
+
+  `libreomi.db` in the `database` domain (Phase 1, SPEC §6 decision 4)
+  excludes the conversation database — transcripts, memories, tasks and
+  the recording/egress metadata — from backup and transfer. The -wal
+  and -shm sidecars are listed with it: a sidecar restored without its
+  database (or the reverse) is worse than neither.
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="FlutterSecureStorage.xml"/>
@@ -41,4 +54,9 @@
     <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration:FlutterSecureStorage.xml"/>
     <exclude domain="sharedpref" path="FlutterSharedPreferences.xml"/>
     <exclude domain="file" path="models"/>
+    <exclude domain="file" path="recordings"/>
+    <exclude domain="file" path="sdcard"/>
+    <exclude domain="database" path="libreomi.db"/>
+    <exclude domain="database" path="libreomi.db-wal"/>
+    <exclude domain="database" path="libreomi.db-shm"/>
 </full-backup-content>

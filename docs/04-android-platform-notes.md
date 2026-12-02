@@ -380,6 +380,43 @@ process that died without stopping it.
   file a pre-LO-50 build left behind (an existing file at the destination wins and the
   legacy copy is dropped). `getSyncedFiles()` runs it before listing, so an upgrading user
   keeps seeing their existing recordings without any page change.
+- Live-capture recordings (Phase 1, storage-first): `getApplicationSupportDirectory()/recordings/<conversation id>_opus.bin`,
+  written by `session/recording_store.dart` as the audio arrives — the durable file is the
+  record and transcription reads from stored files, never the other way round. The
+  `recordings` table in the database tracks each file's pipeline state
+  (captured → queued → transcribing → done / failed); drained SD-card recordings register
+  into the same table against their existing `sdcard/` path (no file move). The file is
+  not WAV: the PCM the session hands the store is encoded to Opus (libopus through the
+  already-present `opus_dart`, VOIP application — measured ~19 kbps for 16 kHz mono
+  speech, about 13x smaller than the 256 kbps PCM16 it replaces) and written in the
+  same `[len int32 LE][packet]` framing as the SD-card `.bin` files, one 20 ms frame
+  per packet, so `readFramedPackets` and the import path's decode → WAV →
+  `FileTranscriber` flow consume a live capture exactly like a drained one — the
+  `_opus` in the name is what that path keys the codec off. A trailing partial frame
+  is zero-padded to a whole one, and the row's duration is counted from the unpadded
+  PCM. If the encoder cannot be built, the capture stores nothing and its row is
+  dropped at the hand-off: there is deliberately no uncompressed fallback. A custom
+  packet framing rather than Ogg Opus because no backend this app sends to is
+  confirmed to ingest Ogg Opus, while the decode back to WAV already exists in the
+  import path — the container costs nothing and the codec does the work. Recordings
+  a Phase 1 build stored as `.wav` before this change keep working: nothing parses
+  a stored file on sight, readers key off the row's own path, and the retention
+  sweep never looks inside a file. Raw audio is
+  deleted by the retention sweep N days after transcription
+  (`SettingsService.audioRetentionDays`, default 30, 0 = keep forever); transcripts and
+  the `egress_log` table are kept regardless. Both audio directories are excluded from
+  backup — see §9.
+- Quiet windows (SPEC §6, decision 5): user-defined recurring weekly windows, edited in
+  Settings → Privacy and stored as JSON in SharedPreferences
+  (`SettingsService.quietWindows`). When a recording enters the store — a live capture
+  at finalization, a drained file at registration — the store matches the recording's
+  own `recordedAt` (never the sync or arrival time) against the enabled windows and
+  marks the row held on a match. Held recordings are exempt from the retention sweep;
+  a process death that strands one mid-transcription parks it in `captured` rather
+  than requeueing it, since nothing may pick held audio up automatically; and
+  `SessionController.processLocalAudioFile` refuses to process a held recording until
+  the user releases the hold from the conversation detail page — the manual half of
+  the setting, next to the scheduled windows.
 - STT models: `getApplicationSupportDirectory()/models/<ModelSpec.id>/`, installed by
   `lib/transcription/model_store.dart` (LO-40), whose catalog of installable models is
   `lib/transcription/model_catalog.dart`. An install downloads the model's `.tar.bz2` into a
@@ -428,14 +465,19 @@ process that died without stopping it.
   `secure_keys_migrated` bool pref: copy any legacy plaintext values into the secure store,
   then delete `deepgram_api_key` / `openai_api_key` from SharedPreferences. If the secure
   write fails the migration is abandoned without deleting anything and retried next launch.
-- Auto Backup stays enabled (`allowBackup` default true) so the conversation database is
-  restorable, but `res/xml/backup_rules.xml` (`android:fullBackupContent`, API <= 30) and
-  `res/xml/data_extraction_rules.xml` (`android:dataExtractionRules`, API 31+) exclude the
-  SharedPreferences files the plugin writes plus `FlutterSharedPreferences`, which older
-  builds filled with the plaintext keys, and (LO-40) the `models` directory under
+- Auto Backup stays enabled (`allowBackup` default true), but since Phase 1
+  (SPEC §6, decision 4) the conversation database is **excluded on purpose**:
+  `res/xml/backup_rules.xml` (`android:fullBackupContent`, API <= 30) and
+  `res/xml/data_extraction_rules.xml` (`android:dataExtractionRules`, API 31+) exclude
+  `libreomi.db` (plus its `-wal`/`-shm` sidecars) in the `database` domain, so a restore
+  brings the app back without its transcripts, memories and tasks. The same files exclude
+  the SharedPreferences files the plugin writes plus `FlutterSharedPreferences`, which older
+  builds filled with the plaintext keys, (LO-40) the `models` directory under
   `getApplicationSupportDirectory()` — see §8 for what lives there and why re-downloadable
-  weights are not worth backing up. Android reads only one of the two rule files depending
-  on the OS version, so they must be kept in sync.
+  weights are not worth backing up — and (Phase 1) the `recordings` and `sdcard`
+  directories: raw audio in a backup would be egress with no egress-log entry, and hours
+  of it would blow the backup quota besides. Android reads only one of the two rule files
+  depending on the OS version, so they must be kept in sync.
 - With default options the plugin writes `FlutterSecureStorage` (ciphertext),
   `FlutterSecureKeyStorage` (wrapped data key) and
   `FlutterSecureStorageConfiguration:FlutterSecureStorage` (cipher choice and migration
@@ -444,10 +486,10 @@ process that died without stopping it.
   (`NamespacedConfigSource`). Both names are excluded so an install carried over from an
   older plugin version is covered as well.
 - Excluding `FlutterSharedPreferences` means a cloud restore or a device-to-device transfer
-  brings the conversation database across but not the settings in it — paired device,
-  language, transcription mode, Deepgram model, usage counters. That is deliberate: a
-  backup taken by a pre-LO-25 build has the API keys sitting in that file in plaintext, and
-  every other value in it is a few taps to re-enter.
+  brings neither the conversation database (excluded separately since Phase 1) nor the
+  settings — paired device, language, transcription mode, Deepgram model, usage counters.
+  That is deliberate: a backup taken by a pre-LO-25 build has the API keys sitting in that
+  file in plaintext, and every other value in it is a few taps to re-enter.
 
 ## 10. Audio (phone mic)
 

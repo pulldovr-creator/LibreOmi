@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:libreomi/core/models/quiet_window.dart';
 import 'package:libreomi/services/settings_service.dart';
 import 'package:libreomi/services/secret_store.dart';
 import 'package:libreomi/transcription/model_catalog.dart';
@@ -622,6 +623,51 @@ void main() {
       SettingsService.appLocaleTag = 'ko';
 
       expect(SettingsService.language, 'en');
+    });
+  });
+
+  group('SettingsService.quietWindows', () {
+    test('defaults to an empty list on a fresh install', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await SettingsService.init(secretStore: InMemorySecretStore());
+
+      expect(SettingsService.quietWindows, isEmpty);
+    });
+
+    test('setting persists and reads back', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await SettingsService.init(secretStore: InMemorySecretStore());
+
+      const window = QuietWindow(
+        id: 'w1',
+        days: {DateTime.monday, DateTime.wednesday, DateTime.friday},
+        startMinutes: 9 * 60,
+        endMinutes: 17 * 60,
+        enabled: false,
+      );
+      SettingsService.quietWindows = [window];
+
+      expect(SettingsService.quietWindows, [window]);
+    });
+
+    test('malformed stored JSON reads as no windows', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'quiet_windows': 'not json',
+      });
+      await SettingsService.init(secretStore: InMemorySecretStore());
+
+      expect(SettingsService.quietWindows, isEmpty);
+    });
+
+    test('a malformed entry is dropped, the rest survive', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'quiet_windows': '[{"id":"w1","days":[1],"startMinutes":0,'
+            '"endMinutes":60,"enabled":true},{"bogus":true}]',
+      });
+      await SettingsService.init(secretStore: InMemorySecretStore());
+
+      expect(SettingsService.quietWindows, hasLength(1));
+      expect(SettingsService.quietWindows.single.id, 'w1');
     });
   });
 }

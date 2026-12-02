@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../controllers/library_controller.dart';
 import '../l10n/l10n.dart';
+import 'recording_labels.dart';
 
 class ConversationDetailPage extends StatefulWidget {
   final Conversation conversation;
@@ -81,6 +82,71 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
               ),
               const SizedBox(height: 16),
 
+              // Recording state (Phase 1): where this conversation's
+              // audio is in the pipeline and whether the file is still
+              // on the phone. Absent entirely for conversations that
+              // predate storage-first capture.
+              Consumer<LibraryController>(
+                builder: (context, library, _) {
+                  final recording =
+                      library.recordingFor(widget.conversation.id);
+                  if (recording == null) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 16,
+                          runSpacing: 4,
+                          children: [
+                            _recordingFact(
+                              recordingStateIcon(recording.state),
+                              recordingStateLabel(l10n, recording.state),
+                              alert: recording.state == RecordingState.failed,
+                            ),
+                            _recordingFact(
+                              recording.hasAudio
+                                  ? Icons.smartphone_outlined
+                                  : Icons.delete_outline,
+                              recording.hasAudio
+                                  ? l10n.conversation_recording_audioKept
+                                  : l10n.conversation_recording_audioDeleted,
+                            ),
+                            if (recording.isHeld)
+                              _recordingFact(
+                                Icons.lock_outline,
+                                l10n.conversation_recording_held,
+                              ),
+                          ],
+                        ),
+                        // The manual half of the quiet-window setting
+                        // (SPEC §6, decision 5): hold this recording on
+                        // the phone, or release a hold — the user's
+                        // explicit act, and the only way a hold ends.
+                        TextButton.icon(
+                          onPressed: () => library.setRecordingHeld(
+                            widget.conversation.id,
+                            !recording.isHeld,
+                          ),
+                          icon: Icon(
+                            recording.isHeld
+                                ? Icons.lock_open_outlined
+                                : Icons.lock_outline,
+                            size: 16,
+                          ),
+                          label: Text(
+                            recording.isHeld
+                                ? l10n.conversation_recording_releaseAction
+                                : l10n.conversation_recording_holdAction,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+
               // Summary
               if (widget.conversation.summary.isNotEmpty) ...[
                 Text(
@@ -126,6 +192,18 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _recordingFact(IconData icon, String label, {bool alert = false}) {
+    final color = alert ? Colors.red.shade300 : Colors.grey.shade400;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 4),
+        Text(label, style: TextStyle(color: color, fontSize: 13)),
+      ],
     );
   }
 

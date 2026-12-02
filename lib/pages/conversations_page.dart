@@ -6,6 +6,7 @@ import '../controllers/library_controller.dart';
 import '../l10n/l10n.dart';
 import '../core/models.dart';
 import 'conversation_detail_page.dart';
+import 'recording_labels.dart';
 
 class ConversationsPage extends StatefulWidget {
   const ConversationsPage({super.key});
@@ -228,6 +229,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
                 
                 return _ConversationTile(
                   conversation: conversation,
+                  recording: provider.recordingFor(conversation.id),
                   isSelectionMode: _isSelectionMode,
                   isSelected: isSelected,
                   onTap: () {
@@ -263,6 +265,9 @@ class _ConversationsPageState extends State<ConversationsPage> {
 
 class _ConversationTile extends StatelessWidget {
   final Conversation conversation;
+
+  /// The conversation's stored recording, when it has one (Phase 1).
+  final Recording? recording;
   final bool isSelectionMode;
   final bool isSelected;
   final VoidCallback onTap;
@@ -271,6 +276,7 @@ class _ConversationTile extends StatelessWidget {
 
   const _ConversationTile({
     required this.conversation,
+    required this.recording,
     required this.isSelectionMode,
     required this.isSelected,
     required this.onTap,
@@ -324,6 +330,61 @@ class _ConversationTile extends StatelessWidget {
               ],
             ],
           ),
+          // The recording's pipeline state (Phase 1), shown only while
+          // it is not the calm terminal state: a processed conversation
+          // needs no badge, but one still waiting, mid-pass or failed
+          // should say so where the user is already looking. A held
+          // recording keeps its marker even once processed — the hold
+          // is still in force, and the retention exemption with it.
+          if (recording != null &&
+              (recording!.state != RecordingState.done ||
+                  recording!.isHeld)) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                if (recording!.state != RecordingState.done) ...[
+                  Icon(
+                    recordingStateIcon(recording!.state),
+                    size: 12,
+                    color: recording!.state == RecordingState.failed
+                        ? Colors.red.shade300
+                        : Colors.grey.shade500,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    recordingStateLabel(l10n, recording!.state),
+                    style: TextStyle(
+                      color: recording!.state == RecordingState.failed
+                          ? Colors.red.shade300
+                          : Colors.grey.shade500,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                if (recording!.isHeld) ...[
+                  if (recording!.state != RecordingState.done)
+                    Text(
+                      ' • ',
+                      style: TextStyle(
+                          color: Colors.grey.shade500, fontSize: 12),
+                    ),
+                  Icon(
+                    Icons.lock_outline,
+                    size: 12,
+                    color: Colors.grey.shade500,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    l10n.conversation_recording_held,
+                    style: TextStyle(
+                      color: Colors.grey.shade500,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ],
       ),
       trailing: isSelectionMode ? null : const Icon(Icons.chevron_right),

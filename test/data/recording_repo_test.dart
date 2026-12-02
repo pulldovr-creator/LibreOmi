@@ -152,6 +152,55 @@ void main() {
       expect(read.isKept, isFalse);
     });
 
+    test('private destination and the home upload stamp round trip',
+        () async {
+      final db = await openTestDb();
+      final repo = RecordingRepo(db);
+      await repo.insert(makeRecording(id: 'r1'));
+
+      var read = await repo.byId('r1');
+      expect(read!.privateDestination, PrivateDestination.onDevice);
+      expect(read.homeUploadedAt, isNull);
+
+      await repo.setPrivateDestination('r1', PrivateDestination.home);
+      final at = DateTime.fromMillisecondsSinceEpoch(1700100000000);
+      await repo.markHomeUploaded('r1', at);
+
+      read = await repo.byId('r1');
+      expect(read!.privateDestination, PrivateDestination.home);
+      expect(read.homeUploadedAt, at);
+    });
+
+    test('awaitingHomeResults returns only the outstanding set',
+        () async {
+      final db = await openTestDb();
+      final repo = RecordingRepo(db);
+      final at = DateTime.fromMillisecondsSinceEpoch(1700100000000);
+      // Uploaded and waiting: in the set.
+      await repo.insert(makeRecording(id: 'waiting'));
+      await repo.markHomeUploaded('waiting', at);
+      // Uploaded but done: out.
+      await repo.insert(makeRecording(id: 'done'));
+      await repo.markHomeUploaded('done', at);
+      await repo.updateState('done', RecordingState.done);
+      // Uploaded but held: out — held is never resolved by a poll.
+      await repo.insert(makeRecording(id: 'held', held: true));
+      await repo.markHomeUploaded('held', at);
+      // Uploaded but at the failure cap: out.
+      await repo.insert(makeRecording(id: 'capped'));
+      await repo.markHomeUploaded('capped', at);
+      await repo.updateState(
+        'capped',
+        RecordingState.failed,
+        attempts: 5,
+      );
+      // Never uploaded: out.
+      await repo.insert(makeRecording(id: 'never'));
+
+      final awaiting = await repo.awaitingHomeResults(maxAttempts: 5);
+      expect(awaiting.map((r) => r.id), ['waiting']);
+    });
+
     test('an unknown stored state parses as captured', () async {
       final db = await openTestDb();
       final repo = RecordingRepo(db);

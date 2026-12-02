@@ -197,8 +197,8 @@ void main() {
   });
 
   group('AppDatabase schema v7', () {
-    test('the declared version is 8', () {
-      expect(AppDatabase.schemaVersion, 8);
+    test('the declared version is 9', () {
+      expect(AppDatabase.schemaVersion, 9);
     });
 
     test('a v6 database gains recordings and egress_log', () async {
@@ -285,6 +285,59 @@ void main() {
       expect(rows.single['private'], 0);
       expect(rows.single['kept'], 0);
       expect(rows.single['attempts'], 0);
+    });
+
+    test('a v8 recordings table gains the home-system columns', () async {
+      final db = await databaseFactory.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      addTearDown(db.close);
+      // The v8 shape of the table, written out for the same reason as
+      // the v7 shape above: the test describes the upgrade a real v8
+      // install performs, not whatever the current DDL happens to be.
+      await db.execute('''
+        CREATE TABLE recordings (
+          id TEXT PRIMARY KEY,
+          conversation_id TEXT,
+          source TEXT NOT NULL,
+          audio_path TEXT NOT NULL,
+          recorded_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL,
+          state TEXT NOT NULL DEFAULT 'captured',
+          state_error TEXT,
+          duration_seconds REAL,
+          size_bytes INTEGER,
+          transcribed_at INTEGER,
+          audio_deleted_at INTEGER,
+          held INTEGER NOT NULL DEFAULT 0,
+          private INTEGER NOT NULL DEFAULT 0,
+          kept INTEGER NOT NULL DEFAULT 0,
+          attempts INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      await db.insert('recordings', {
+        'id': 'r1',
+        'source': 'sdcard',
+        'audio_path': '/tmp/r1.bin',
+        'recorded_at': 1000,
+        'created_at': 1000,
+        'state': 'captured',
+        'private': 1,
+      });
+
+      // Replayed, like every step.
+      await AppDatabase.migrate(db, 8, AppDatabase.schemaVersion);
+      await AppDatabase.migrate(db, 8, AppDatabase.schemaVersion);
+
+      expect(
+        (await _columns(db, 'recordings')).keys,
+        containsAll(<String>['private_route', 'home_uploaded_at']),
+      );
+      final rows = await db.query('recordings');
+      // Phase 2 behaviour is the default: on-device, never uploaded.
+      expect(rows.single['private_route'], 'on_device');
+      expect(rows.single['home_uploaded_at'], isNull);
     });
 
     test('createPendingFinalizationsTable creates the queue table on its own',

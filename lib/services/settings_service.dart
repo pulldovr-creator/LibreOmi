@@ -138,6 +138,47 @@ class SettingsService {
   static String get geminiApiKey => _secrets[_geminiApiKeyKey] ?? '';
   static set geminiApiKey(String value) => _setSecret(_geminiApiKeyKey, value);
 
+  // Home system (Phase 3): the Drive drop and the rig's age key.
+  //
+  // None of these three values is a secret — an age *recipient* is a
+  // public key, and Drive folder ids are locators inside the user's
+  // own account — so they live in plain preferences, not the secret
+  // store. The rig's age *identity* (the private half) never touches
+  // the phone at all.
+
+  /// The home rig's age recipient (`age1…`), pasted in from the rig's
+  /// key generation. The phone encrypts home-bound audio to it; only
+  /// the rig can decrypt.
+  static String get homeRecipientPublicKey =>
+      prefs.getString('home_recipient_public_key') ?? '';
+  static set homeRecipientPublicKey(String value) =>
+      prefs.setString('home_recipient_public_key', value.trim());
+
+  /// The Drive folder the app uploads encrypted audio to, created by
+  /// the home-system setup in Settings and stored here so the router
+  /// never has to discover it. Empty until setup runs.
+  static String get driveDropFolderId =>
+      prefs.getString('drive_drop_folder_id') ?? '';
+  static set driveDropFolderId(String value) =>
+      prefs.setString('drive_drop_folder_id', value);
+
+  /// The Drive folder the home rig writes results back to, and the
+  /// app polls. Created alongside [driveDropFolderId].
+  static String get driveResultsFolderId =>
+      prefs.getString('drive_results_folder_id') ?? '';
+  static set driveResultsFolderId(String value) =>
+      prefs.setString('drive_results_folder_id', value);
+
+  /// Whether the home route can actually run: a recipient key to
+  /// encrypt to and both Drive folders to move files through. The
+  /// router consults this when a private recording's destination is
+  /// home; unconfigured means the recording transcribes on-device
+  /// instead — never cloud, which is the mark's actual promise.
+  static bool get homeConfigured =>
+      homeRecipientPublicKey.isNotEmpty &&
+      driveDropFolderId.isNotEmpty &&
+      driveResultsFolderId.isNotEmpty;
+
   // Settings
   static String get language => prefs.getString('language') ?? 'en';
   static set language(String value) => prefs.setString('language', value);

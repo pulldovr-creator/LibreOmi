@@ -6,6 +6,7 @@ import 'package:libreomi/data/chat_repo.dart';
 import 'package:libreomi/data/conversation_repo.dart';
 import 'package:libreomi/data/export_import.dart';
 import 'package:libreomi/data/memory_repo.dart';
+import 'package:libreomi/data/recording_repo.dart';
 import 'package:libreomi/data/task_repo.dart';
 import 'package:libreomi/core/models.dart';
 import 'package:libreomi/services/notification_ids.dart';
@@ -62,6 +63,37 @@ void main() {
     expect(controller.conversations.map((c) => c.id), ['c1']);
     expect(controller.memories.map((m) => m.id), ['m1']);
     expect(controller.tasks.map((t) => t.id), ['t1']);
+  });
+
+  test('setRecordingHeld writes through to the row and the cached '
+      'recording', () async {
+    await ConversationRepo(db).save(
+      Conversation(id: 'c1', createdAt: DateTime(2026, 1, 1), title: 'T'),
+    );
+    await RecordingRepo(db).insert(
+      Recording(
+        id: 'r1',
+        conversationId: 'c1',
+        source: RecordingSource.live,
+        audioPath: '/x.wav',
+        recordedAt: DateTime(2026, 1, 1),
+        createdAt: DateTime(2026, 1, 1),
+      ),
+    );
+    await controller.loadConversations();
+    expect(controller.recordingFor('c1')!.isHeld, isFalse);
+
+    await controller.setRecordingHeld('c1', true);
+    expect(controller.recordingFor('c1')!.isHeld, isTrue);
+    expect((await RecordingRepo(db).byId('r1'))!.isHeld, isTrue);
+
+    // Releasing is the same explicit act in the other direction.
+    await controller.setRecordingHeld('c1', false);
+    expect(controller.recordingFor('c1')!.isHeld, isFalse);
+    expect((await RecordingRepo(db).byId('r1'))!.isHeld, isFalse);
+
+    // A conversation with no recording: a no-op, not a throw.
+    await controller.setRecordingHeld('nope', true);
   });
 
   test('reloadAll loads conversations, memories and tasks together', () async {

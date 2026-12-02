@@ -236,6 +236,66 @@ void main() {
       expect(controller.syncedFiles, isNotEmpty);
       expect(controller.syncedFiles.any((f) => f.filePath == savedPath), isTrue);
     });
+
+    test('startSync reports the landed file to onFileSynced', () async {
+      final fixture = File('test/fixtures/omi_sdcard_transfer.jsonl').readAsStringSync();
+      final device = FakeOmiDevice.fromJsonl(fixture, storageList: [100000, 0]);
+      final service = SdCardSyncService(
+        storage: device.storage,
+        readCodec: () async => BleAudioCodec.opus,
+      );
+      final reported = <(String, DateTime)>[];
+      final controller = SdCardController(
+        syncService: () => service,
+        hasStorage: () => true,
+        processFile: (_) async => throw UnimplementedError(),
+        fileStore: _FakeFileStore(),
+        onFileSynced: (path, recordedAt) async {
+          reported.add((path, recordedAt));
+        },
+      );
+      addTearDown(controller.dispose);
+
+      final syncFuture = controller.startSync();
+      await Future<void>.delayed(Duration.zero);
+      await device.replay();
+      final savedPath = await syncFuture;
+
+      expect(reported, hasLength(1));
+      expect(reported.single.$1, savedPath);
+      // The recorded-at is the WAL's start: the sync's own estimate of
+      // when the pendant began recording, in whole seconds.
+      final wal = service.currentWal!;
+      expect(
+        reported.single.$2,
+        DateTime.fromMillisecondsSinceEpoch(wal.timerStart * 1000),
+      );
+    });
+
+    test('a failing onFileSynced does not fail the sync', () async {
+      final fixture = File('test/fixtures/omi_sdcard_transfer.jsonl').readAsStringSync();
+      final device = FakeOmiDevice.fromJsonl(fixture, storageList: [100000, 0]);
+      final service = SdCardSyncService(
+        storage: device.storage,
+        readCodec: () async => BleAudioCodec.opus,
+      );
+      final controller = SdCardController(
+        syncService: () => service,
+        hasStorage: () => true,
+        processFile: (_) async => throw UnimplementedError(),
+        fileStore: _FakeFileStore(),
+        onFileSynced: (_, __) async => throw StateError('store is down'),
+      );
+      addTearDown(controller.dispose);
+
+      final syncFuture = controller.startSync();
+      await Future<void>.delayed(Duration.zero);
+      await device.replay();
+      final savedPath = await syncFuture;
+
+      expect(savedPath, isNotNull);
+      expect(controller.syncError, isNull);
+    });
   });
 
   group('cancelSync', () {

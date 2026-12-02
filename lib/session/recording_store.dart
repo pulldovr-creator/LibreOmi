@@ -427,6 +427,33 @@ class RecordingStore implements ConversationAudioSink {
     await (await _repo()).setKept(recordingId, kept);
   }
 
+  /// Sets a private recording's destination (Phase 3): on-device, or
+  /// the home rig via the Drive drop. The detail page's choice, read
+  /// by the transcription router alongside the private mark.
+  Future<void> setPrivateDestination(
+    String recordingId,
+    PrivateDestination destination,
+  ) async {
+    await (await _repo()).setPrivateDestination(recordingId, destination);
+  }
+
+  /// Stamps when a recording's encrypted audio reached the Drive drop
+  /// (Phase 3). From here the recording is polled for its home result,
+  /// never re-uploaded — the stamp survives process death, which the
+  /// in-flight upload it records may not have.
+  Future<void> markHomeUploaded(String recordingId, DateTime at) async {
+    await (await _repo()).markHomeUploaded(recordingId, at);
+  }
+
+  /// The recordings still waiting on a home transcription result
+  /// (Phase 3): uploaded, unfinished, unheld, under the failure cap.
+  /// The router polls the results folder for exactly this set.
+  Future<List<Recording>> awaitingHomeResults({
+    required int maxAttempts,
+  }) async {
+    return (await _repo()).awaitingHomeResults(maxAttempts: maxAttempts);
+  }
+
   /// The recordings a transcription drain may pick up, oldest first.
   ///
   /// The rules live here, in one place, so the router has nothing to

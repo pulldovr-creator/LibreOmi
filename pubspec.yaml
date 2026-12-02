@@ -112,6 +112,7 @@ dependencies:
   # breaks win32_registry's API usage and crashes `flutter test`. 11.0.3 is
   # the newest version that stays on win32 ^5.9.0 and resolves cleanly.
   file_picker: 11.0.3
+  battery_plus: 7.1.2
 
 dev_dependencies:
   flutter_test:

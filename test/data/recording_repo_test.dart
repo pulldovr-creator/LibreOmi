@@ -126,6 +126,32 @@ void main() {
       expect(read.hasAudio, isFalse);
     });
 
+    test('private, kept and attempts round trip', () async {
+      final db = await openTestDb();
+      final repo = RecordingRepo(db);
+      await repo.insert(makeRecording(id: 'r1'));
+
+      var read = await repo.byId('r1');
+      expect(read!.isPrivate, isFalse);
+      expect(read.isKept, isFalse);
+      expect(read.attempts, 0);
+
+      await repo.setPrivate('r1', true);
+      await repo.setKept('r1', true);
+      await repo.updateState('r1', RecordingState.failed, attempts: 3);
+
+      read = await repo.byId('r1');
+      expect(read!.isPrivate, isTrue);
+      expect(read.isKept, isTrue);
+      expect(read.attempts, 3);
+
+      await repo.setPrivate('r1', false);
+      await repo.setKept('r1', false);
+      read = await repo.byId('r1');
+      expect(read!.isPrivate, isFalse);
+      expect(read.isKept, isFalse);
+    });
+
     test('an unknown stored state parses as captured', () async {
       final db = await openTestDb();
       final repo = RecordingRepo(db);

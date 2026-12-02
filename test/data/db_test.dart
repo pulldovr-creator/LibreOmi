@@ -196,9 +196,46 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  group('AppDatabase schema v6', () {
-    test('the declared version is 6', () {
-      expect(AppDatabase.schemaVersion, 6);
+  group('AppDatabase schema v7', () {
+    test('the declared version is 7', () {
+      expect(AppDatabase.schemaVersion, 7);
+    });
+
+    test('a v6 database gains recordings and egress_log', () async {
+      final db = await databaseFactory.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      addTearDown(db.close);
+      await AppDatabase.createSchema(db);
+      await db.execute('DROP TABLE recordings');
+      await db.execute('DROP TABLE egress_log');
+
+      // Replayed, like every step: an upgrade interrupted by a crash asks
+      // for the same step again on the next launch.
+      await AppDatabase.migrate(db, 6, AppDatabase.schemaVersion);
+      await AppDatabase.migrate(db, 6, AppDatabase.schemaVersion);
+
+      expect(await _tableNames(db), contains('recordings'));
+      expect(await _tableNames(db), contains('egress_log'));
+      expect(
+        (await _columns(db, 'recordings')).keys,
+        containsAll(<String>[
+          'id',
+          'conversation_id',
+          'source',
+          'audio_path',
+          'recorded_at',
+          'created_at',
+          'state',
+          'state_error',
+          'duration_seconds',
+          'size_bytes',
+          'transcribed_at',
+          'audio_deleted_at',
+          'held',
+        ]),
+      );
     });
 
     test('createPendingFinalizationsTable creates the queue table on its own',

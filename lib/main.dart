@@ -125,6 +125,9 @@ class _LibreOmiAppState extends State<LibreOmiApp> {
       processFile: _session.processLocalAudioFile,
       deviceChanges: _device,
       onConversationImported: _library.reloadAll,
+      // A drained recording joins the recording store (pipeline state
+      // from arrival) the moment its sync lands it on the phone.
+      onFileSynced: _session.registerDrainedRecording,
     );
 
     unawaited(_bootstrap());

@@ -54,9 +54,11 @@
         android:name="android.permission.RECEIVE_BOOT_COMPLETED"
         tools:node="remove"/>
 
-    <!-- Auto Backup stays on (default allowBackup=true) because the conversation
-         database is worth restoring; the API keys are not. Both rule files carve the
-         credential-bearing SharedPreferences files out of backup and device transfer.
+    <!-- Auto Backup stays on (default allowBackup=true); what changed in
+         Phase 1 (SPEC §6, decision 4) is that the conversation database no
+         longer rides along. Both rule files carve out the credential-bearing
+         SharedPreferences files, the downloaded models, the raw audio
+         (recordings/ and sdcard/) and libreomi.db itself.
          fullBackupContent covers API <= 30, dataExtractionRules API 31+; Android picks
          one by version, so both have to say the same thing. See
          docs/04-android-platform-notes.md §9 (LO-25). -->

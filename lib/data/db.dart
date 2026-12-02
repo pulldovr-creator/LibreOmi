@@ -22,7 +22,9 @@ class AppDatabase {
   ///   migration path so chat can be persisted (LO-35).
   /// * v6 added `chat_messages.seq`, the insertion order chat history is read
   ///   back in (LO-65).
-  static const int schemaVersion = 6;
+  /// * v7 added `recordings` and `egress_log`, the local store of the
+  ///   storage-first capture pipeline (custom-client spec, Phase 1).
+  static const int schemaVersion = 7;
 
   static Database? _database;
 
@@ -84,6 +86,9 @@ class AppDatabase {
     ''');
 
     await createPendingFinalizationsTable(db);
+
+    await createRecordingsTable(db);
+    await createEgressLogTable(db);
   }
 
   /// Upgrades an existing database. One block per version so a device that
@@ -133,6 +138,54 @@ class AppDatabase {
     if (oldVersion < 6) {
       await _addChatMessageSeq(db);
     }
+    if (oldVersion < 7) {
+      await createRecordingsTable(db);
+      await createEgressLogTable(db);
+    }
+  }
+
+  /// The stored recordings of the storage-first pipeline: one row per
+  /// piece of audio on the phone, with its pipeline state
+  /// (captured → queued → transcribing → done / failed). The transcript
+  /// itself stays on the conversation row; this table is the bookkeeping
+  /// for the audio file — where it is, how long it may be kept
+  /// (`transcribed_at` + the retention setting, unless `held`), and which
+  /// conversation it belongs to once one exists.
+  static Future<void> createRecordingsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS recordings (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT,
+        source TEXT NOT NULL,
+        audio_path TEXT NOT NULL,
+        recorded_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        state TEXT NOT NULL DEFAULT 'captured',
+        state_error TEXT,
+        duration_seconds REAL,
+        size_bytes INTEGER,
+        transcribed_at INTEGER,
+        audio_deleted_at INTEGER,
+        held INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+  }
+
+  /// The egress log (design principle 2: every byte that leaves the phone
+  /// is written here before it is sent). Kept regardless of the audio
+  /// retention setting; the spec proposes a year.
+  static Future<void> createEgressLogTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS egress_log (
+        id TEXT PRIMARY KEY,
+        occurred_at INTEGER NOT NULL,
+        destination TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        byte_count INTEGER NOT NULL,
+        recording_id TEXT,
+        note TEXT
+      )
+    ''');
   }
 
   /// Summarisation requests that still have to run (LO-23).

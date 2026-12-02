@@ -124,12 +124,14 @@ class SdCardImporter {
     FrameDecoder opusDecoder = decodeOpusFrames,
     IdGenerator? ids,
     Clock clock = const SystemClock(),
+    void Function(String conversationId)? onConversationCreated,
   })  : _finalizer = finalizer,
         _transcriberFactory = transcriberFactory,
         _temporaryDirectory = temporaryDirectory,
         _opusDecoder = opusDecoder,
         _ids = ids ?? UuidIdGenerator(),
-        _clock = clock;
+        _clock = clock,
+        _onConversationCreated = onConversationCreated;
 
   final ConversationFinalizer _finalizer;
   final FileTranscriberFactory _transcriberFactory;
@@ -137,6 +139,12 @@ class SdCardImporter {
   final FrameDecoder _opusDecoder;
   final IdGenerator _ids;
   final Clock _clock;
+
+  /// Told the id of the conversation an import created, once it exists.
+  /// The import's caller needs it to link the stored recording to its
+  /// conversation (Phase 1 pipeline state); the return value stays the
+  /// transcript because that is what the SD-card page displays.
+  final void Function(String conversationId)? _onConversationCreated;
 
   /// Decodes, transcribes and finalizes the recording at [filePath], and
   /// returns its transcript.
@@ -205,6 +213,7 @@ class SdCardImporter {
     // offline and the recording must not depend on that call succeeding
     // (LO-23).
     await _finalizer.finalize(conversation);
+    _onConversationCreated?.call(conversation.id);
     return transcript;
   }
 

@@ -138,6 +138,76 @@ class NoopSessionFeedback implements SessionFeedback {
   Future<void> notifyAiAnswer(String message) async {}
 }
 
+/// Where a conversation's audio and pipeline state go (Phase 1:
+/// storage-first capture).
+///
+/// The session reports; it never waits. Every method is fire-and-forget
+/// from the session's side because the audio path runs inside the BLE
+/// notification callback and must not block on disk or database work —
+/// the production implementation (`session/recording_store.dart`) queues
+/// the writes itself and logs its own failures. A sink must never throw
+/// back into these calls.
+///
+/// The calls arrive in a fixed order per conversation:
+/// [captureStarted] once, [captureAudio] per chunk of decoded PCM,
+/// [captureEnded] when the conversation is handed to the finalizer (or
+/// [captureDiscarded] when it is thrown away instead), then
+/// [transcriptionStarted] and exactly one of [transcriptionFinished] /
+/// [transcriptionFailed].
+abstract class ConversationAudioSink {
+  /// A conversation has opened; its audio is about to flow.
+  void captureStarted(String conversationId, DateTime startedAt);
+
+  /// One chunk of decoded PCM16 (16 kHz mono) belonging to the
+  /// conversation. Storage happens before transcription: the session
+  /// calls this ahead of feeding the same audio to the transcriber.
+  void captureAudio(String conversationId, Uint8List pcm);
+
+  /// The conversation's audio is complete and stored.
+  void captureEnded(String conversationId);
+
+  /// The conversation was discarded without being finalized; its stored
+  /// audio goes with it.
+  void captureDiscarded(String conversationId);
+
+  /// The finalizer has taken the conversation.
+  void transcriptionStarted(String conversationId);
+
+  /// The conversation was persisted with its transcript.
+  void transcriptionFinished(String conversationId);
+
+  /// The finalizer threw; the stored audio is kept for a later pass.
+  void transcriptionFailed(String conversationId, String error);
+}
+
+/// A [ConversationAudioSink] that keeps nothing, for tests and headless
+/// use — and the default, so a session built without a store behaves
+/// exactly as it did before storage-first capture.
+class NoopConversationAudioSink implements ConversationAudioSink {
+  const NoopConversationAudioSink();
+
+  @override
+  void captureStarted(String conversationId, DateTime startedAt) {}
+
+  @override
+  void captureAudio(String conversationId, Uint8List pcm) {}
+
+  @override
+  void captureEnded(String conversationId) {}
+
+  @override
+  void captureDiscarded(String conversationId) {}
+
+  @override
+  void transcriptionStarted(String conversationId) {}
+
+  @override
+  void transcriptionFinished(String conversationId) {}
+
+  @override
+  void transcriptionFailed(String conversationId, String error) {}
+}
+
 /// Drives one recording session: audio in, transcript segments out,
 /// conversations handed to [ConversationFinalizer].
 class RecordingSession {
@@ -150,6 +220,7 @@ class RecordingSession {
     SilenceDetector? silenceDetector,
     ButtonHandler? buttonHandler,
     SessionFeedback feedback = const NoopSessionFeedback(),
+    ConversationAudioSink audioSink = const NoopConversationAudioSink(),
     IdGenerator? ids,
     Clock clock = const SystemClock(),
     Duration holdToAskTrailingDelay = const Duration(milliseconds: 1500),
@@ -163,6 +234,7 @@ class RecordingSession {
         _silence = silenceDetector ?? SilenceDetector(),
         _buttons = buttonHandler ?? ButtonHandler(),
         _feedback = feedback,
+        _audioSink = audioSink,
         _ids = ids ?? UuidIdGenerator(),
         _clock = clock,
         _holdToAskTrailingDelay = holdToAskTrailingDelay,
@@ -179,6 +251,7 @@ class RecordingSession {
   final SilenceDetector _silence;
   final ButtonHandler _buttons;
   final SessionFeedback _feedback;
+  final ConversationAudioSink _audioSink;
   final IdGenerator _ids;
   final Clock _clock;
   final Duration _holdToAskTrailingDelay;
@@ -365,6 +438,11 @@ class RecordingSession {
     // Before the controllers close, so a late reader cannot see a disposed
     // session still claiming to listen.
     _state = SessionState.idle;
+    // A conversation still open at dispose was never persisted, so its
+    // stored audio has nothing to belong to and is discarded with it —
+    // the same rule `stop()` applies to a conversation with no segments.
+    final open = _conversation;
+    if (open != null) _audioSink.captureDiscarded(open.id);
     await _teardown();
     await _stateController.close();
     await _segmentsController.close();
@@ -520,9 +598,7 @@ class RecordingSession {
 
     final tap = pcmTap;
     if (tap != null) {
-      final pcm = chunk.encoding == AudioEncoding.opus
-          ? _decoder?.decode(chunk.bytes)
-          : chunk.bytes;
+      final pcm = _pcmFor(chunk);
       if (pcm != null) tap(pcm);
       return;
     }
@@ -531,13 +607,38 @@ class RecordingSession {
     // answers (`docs/03-architecture.md` §4).
     if (_state == SessionState.answering) return;
 
-    _feedTranscriber(chunk);
+    // Decoded once and shared: storage and a PCM transcriber both consume
+    // the same PCM, and decoding twice would halve the decode budget for
+    // no benefit. Before storage-first capture the cloud path never
+    // decoded at all (Opus passed through untouched); keeping the audio
+    // is worth the decode, which the session already paid whenever a
+    // local transcriber or the self-test was active.
+    final pcm = _pcmFor(chunk);
+
+    // Storage first (Phase 1): the chunk is handed to the store ahead of
+    // the transcriber, so what was said exists on the phone before any
+    // backend — on-device or otherwise — has seen it.
+    final conversation = _conversation;
+    if (conversation != null && pcm != null) {
+      _audioSink.captureAudio(conversation.id, pcm);
+    }
+
+    _feedTranscriber(chunk, pcm);
   }
 
-  /// Hands one chunk to the active transcriber, decoding it first when the
-  /// backend only accepts PCM16. A chunk whose decode failed, or which cannot
-  /// be converted at all, is dropped.
-  void _feedTranscriber(AudioChunk chunk) {
+  /// The chunk's PCM16 form: the bytes themselves for a PCM chunk, the
+  /// decoder's output for an Opus one. Null when an Opus chunk could not
+  /// be decoded (no decoder, or a bad packet).
+  Uint8List? _pcmFor(AudioChunk chunk) {
+    return chunk.encoding == AudioEncoding.opus
+        ? _decoder?.decode(chunk.bytes)
+        : chunk.bytes;
+  }
+
+  /// Hands one chunk to the active transcriber, using the caller's
+  /// already-decoded [pcm] when the backend only accepts PCM16. A chunk
+  /// whose decode failed, or which cannot be converted at all, is dropped.
+  void _feedTranscriber(AudioChunk chunk, Uint8List? pcm) {
     final transcriber = _transcriber;
     if (transcriber == null) return;
 
@@ -548,7 +649,6 @@ class RecordingSession {
       case AudioRouting.passThrough:
         transcriber.feed(chunk);
       case AudioRouting.decodeOpus:
-        final pcm = _decoder?.decode(chunk.bytes);
         if (pcm == null) return;
         transcriber.feed(
           AudioChunk(
@@ -583,15 +683,21 @@ class RecordingSession {
     _hasActiveConversation = false;
     _silence.cancel();
     _emitSegments();
+    _audioSink.captureStarted(_conversation!.id, _conversation!.createdAt);
     _log.d('started new conversation: ${_conversation!.id}');
   }
 
   void _clearConversation() {
+    final discarded = _conversation;
     _conversation = null;
     _segments = <TranscriptSegment>[];
     _hasActiveConversation = false;
     _silence.cancel();
     _emitSegments();
+    // A conversation cleared after its capture was already ended (the
+    // stopping finalize path) reaches the sink as a discard for an id it
+    // no longer holds, which the sink treats as a no-op.
+    if (discarded != null) _audioSink.captureDiscarded(discarded.id);
   }
 
   /// Hands the current conversation to [ConversationFinalizer] and, unless the
@@ -604,10 +710,23 @@ class RecordingSession {
   Future<void> _finalizeCurrent({bool stopping = false}) async {
     final conversation = _conversation;
     if (conversation == null || _segments.isEmpty) {
+      // Nothing to save, so nothing to keep: an empty conversation's
+      // stored audio is discarded with it rather than left in the store
+      // as a recording with no conversation behind it.
+      if (conversation != null) {
+        _audioSink.captureDiscarded(conversation.id);
+      }
       if (!stopping) _startNewConversation();
       return;
     }
     conversation.segments = List<TranscriptSegment>.of(_segments);
+
+    // The audio is complete the moment the hand-off begins: the store
+    // finalizes the file here, ahead of the state juggling below that
+    // opens the next conversation (whose capture must not see this one's
+    // tail) and ahead of the finalizer itself.
+    _audioSink.captureEnded(conversation.id);
+    _audioSink.transcriptionStarted(conversation.id);
 
     // A double tap during a hold-to-ask query saves the conversation without
     // abandoning the query, so the state to come back to is whatever we were
@@ -627,7 +746,15 @@ class RecordingSession {
     }
     _setState(resume);
 
-    await _finalizer.finalize(conversation);
+    try {
+      await _finalizer.finalize(conversation);
+      _audioSink.transcriptionFinished(conversation.id);
+    } catch (e) {
+      // The stored audio is kept either way; the state is how a later
+      // processing pass finds this conversation again.
+      _audioSink.transcriptionFailed(conversation.id, '$e');
+      rethrow;
+    }
   }
 
   // === Plumbing ===

@@ -5,6 +5,7 @@
 // Follows the style of `test/session/recording_session_test.dart`: local
 // `_Fake...` classes, no mocking package.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,8 +25,11 @@ import 'package:libreomi/platform/fake_background_runner.dart';
 import 'package:libreomi/services/finalization_queue.dart';
 import 'package:libreomi/services/secret_store.dart';
 import 'package:libreomi/services/settings_service.dart';
+import 'package:libreomi/data/recording_repo.dart';
 import 'package:libreomi/session/conversation_finalizer.dart';
 import 'package:libreomi/session/recording_session.dart';
+import 'package:libreomi/session/recording_store.dart';
+import 'package:libreomi/session/sdcard_import.dart';
 import 'package:libreomi/transcription/transcriber.dart';
 
 import '../data/test_db.dart';
@@ -164,7 +168,11 @@ void main() {
     );
   }
 
-  SessionController build({RecordingSession? session, Duration? graceWindow}) {
+  SessionController build({
+    RecordingSession? session,
+    Duration? graceWindow,
+    RecordingStore? recordingStore,
+  }) {
     return SessionController(
       deviceManager: deviceManager,
       library: library,
@@ -175,6 +183,7 @@ void main() {
         applier: (id, insights) async {},
       ),
       session: session ?? buildSession(),
+      recordingStore: recordingStore,
       reconnectGraceWindowOverride: graceWindow,
     );
   }
@@ -341,5 +350,79 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 3, milliseconds: 100));
     expect(controller.isTestingAudio, isFalse);
     expect(session.pcmTap, isNull);
+  });
+
+  group('processLocalAudioFile and held recordings', () {
+    late Directory dir;
+    late Database storeDb;
+    late RecordingStore store;
+    late File binFile;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('held_gate_test');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      storeDb = await openTestDb();
+      store = RecordingStore(
+        database: () async => storeDb,
+        recordingsDirectory: () async => Directory('${dir.path}/recordings'),
+        clock: FixedClock(DateTime(2026, 9, 6, 10)),
+      );
+      // Not real framed audio: an unheld import fails inside the
+      // importer, which is exactly what distinguishes "the gate let it
+      // through" from "the gate stopped it".
+      binFile = File('${dir.path}/sdcard_audio_opus_16000_1_1757000000.bin');
+      await binFile.writeAsBytes([1, 2, 3]);
+    });
+
+    test('a held recording is refused and stays captured', () async {
+      final recording = await store.registerDrainedRecording(
+        audioPath: binFile.path,
+        recordedAt: DateTime(2026, 9, 6, 9),
+      );
+      await store.setHeld(recording.id, true);
+
+      final controller = build(recordingStore: store);
+      addTearDown(controller.dispose);
+
+      await expectLater(
+        controller.processLocalAudioFile(binFile.path),
+        throwsA(
+          isA<SdCardImportException>().having(
+            (e) => e.message,
+            'message',
+            contains('held'),
+          ),
+        ),
+      );
+
+      // The gate fires before any state transition: no transcribing,
+      // no failed, and the hold itself is untouched.
+      final row = await RecordingRepo(storeDb).byId(recording.id);
+      expect(row!.state, RecordingState.captured);
+      expect(row.isHeld, isTrue);
+    });
+
+    test('an unheld recording passes the gate into the import', () async {
+      final recording = await store.registerDrainedRecording(
+        audioPath: binFile.path,
+        recordedAt: DateTime(2026, 9, 6, 9),
+      );
+
+      final controller = build(recordingStore: store);
+      addTearDown(controller.dispose);
+
+      await expectLater(
+        controller.processLocalAudioFile(binFile.path),
+        throwsA(isA<SdCardImportException>()),
+      );
+
+      // The import ran and failed on the bogus frames, and the store
+      // recorded the attempt — proof the gate is the only thing that
+      // stopped the held case above.
+      final row = await RecordingRepo(storeDb).byId(recording.id);
+      expect(row!.state, RecordingState.failed);
+    });
   });
 }

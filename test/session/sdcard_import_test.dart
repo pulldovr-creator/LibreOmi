@@ -234,6 +234,35 @@ void main() {
       expect(enqueued.single.id, 'conversation-1');
     });
 
+    test('reports the created conversation id to onConversationCreated',
+        () async {
+      final bin = writeBin([
+        [1, 2, 3, 4],
+      ]);
+      final transcriber = _FakeFileTranscriber([segment('hello', 0.0, 1.0)]);
+
+      String? reported;
+      final importer = SdCardImporter(
+        finalizer: finalizer,
+        transcriberFactory: () => transcriber,
+        temporaryDirectory: () async => tempDir,
+        opusDecoder: (frames) async {
+          final out = BytesBuilder();
+          for (final f in frames) {
+            out.add(f);
+          }
+          return out.toBytes();
+        },
+        ids: _FixedIdGenerator('conversation-1'),
+        clock: FixedClock(DateTime(2026, 1, 1, 12)),
+        onConversationCreated: (id) => reported = id,
+      );
+
+      await importer.import(bin.path);
+
+      expect(reported, 'conversation-1');
+    });
+
     test('fails loudly when the recording produced no text', () async {
       // Not an empty return: `pages/sdcard_sync_page.dart` deletes the `.bin`
       // after any non-throwing import, so a quiet empty result would destroy

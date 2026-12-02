@@ -23,6 +23,8 @@ import '../platform/battery_optimization_gateway.dart';
 import '../platform/exact_alarm.dart';
 import '../platform/exact_alarm_gateway.dart';
 import 'battery_guidance_page.dart';
+import 'egress_log_page.dart';
+import 'quiet_windows_page.dart';
 import 'permissions_rationale_page.dart';
 import 'device_settings_page.dart';
 import 'models_page.dart';
@@ -1010,6 +1012,25 @@ class _SettingsPageState extends State<SettingsPage> {
                   },
                   activeColor: const Color(0xFF0984e3),
                 ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFe17055).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.auto_delete_outlined, color: Color(0xFFe17055)),
+                  ),
+                  title: Text(l10n.settings_data_retentionTitle, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    SettingsService.audioRetentionDays > 0
+                        ? l10n.settings_data_retentionSubtitleDays(SettingsService.audioRetentionDays)
+                        : l10n.settings_data_retentionSubtitleForever,
+                    style: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6), fontSize: 13)),
+                  trailing: Icon(Icons.arrow_forward_ios, size: 16, color: theme.colorScheme.onSurface.withOpacity(0.3)),
+                  onTap: () => _pickAudioRetentionDays(context),
+                ),
               ],
             ),
           ),
@@ -1058,40 +1079,116 @@ class _SettingsPageState extends State<SettingsPage> {
           // Privacy section (LO-64)
           _buildSectionHeader(l10n.settings_privacy_header),
           Card(
-            child: ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF6C5CE7).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6C5CE7).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.privacy_tip_outlined,
+                      color: Color(0xFF6C5CE7),
+                    ),
+                  ),
+                  title: Text(
+                    l10n.common_permissionsPrivacyLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    l10n.settings_privacy_subtitle,
+                    style: TextStyle(
+                      color: theme.colorScheme.onSurface.withOpacity(0.6),
+                      fontSize: 13,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.arrow_forward_ios,
+                    size: 16,
+                    color: theme.colorScheme.onSurface.withOpacity(0.3),
+                  ),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const PermissionsRationalePage(),
+                    ),
+                  ),
                 ),
-                child: const Icon(
-                  Icons.privacy_tip_outlined,
-                  color: Color(0xFF6C5CE7),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF00b894).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.north_east_outlined,
+                      color: Color(0xFF00b894),
+                    ),
+                  ),
+                  title: Text(
+                    l10n.settings_privacy_egressTitle,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    l10n.settings_privacy_egressSubtitle,
+                    style: TextStyle(
+                      color: theme.colorScheme.onSurface.withOpacity(0.6),
+                      fontSize: 13,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.arrow_forward_ios,
+                    size: 16,
+                    color: theme.colorScheme.onSurface.withOpacity(0.3),
+                  ),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const EgressLogPage(),
+                    ),
+                  ),
                 ),
-              ),
-              title: Text(
-                l10n.common_permissionsPrivacyLabel,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                l10n.settings_privacy_subtitle,
-                style: TextStyle(
-                  color: theme.colorScheme.onSurface.withOpacity(0.6),
-                  fontSize: 13,
+                const Divider(height: 1),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF74b9ff).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.volume_off_outlined,
+                      color: Color(0xFF74b9ff),
+                    ),
+                  ),
+                  title: Text(
+                    l10n.settings_privacy_quietWindowsTitle,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    l10n.settings_privacy_quietWindowsSubtitle,
+                    style: TextStyle(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                      fontSize: 13,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.arrow_forward_ios,
+                    size: 16,
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
+                  ),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const QuietWindowsPage(),
+                    ),
+                  ),
                 ),
-              ),
-              trailing: Icon(
-                Icons.arrow_forward_ios,
-                size: 16,
-                color: theme.colorScheme.onSurface.withOpacity(0.3),
-              ),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const PermissionsRationalePage(),
-                ),
-              ),
+              ],
             ),
           ),
           const SizedBox(height: 32),
@@ -1386,6 +1483,43 @@ class _SettingsPageState extends State<SettingsPage> {
     _newModelController.dispose();
     _newPricedModelController.dispose();
     super.dispose();
+  }
+
+  /// The retention picker (SPEC §6, decision 8): a fixed set of periods
+  /// plus "forever" (stored as 0). The sweep itself runs at startup in
+  /// `SessionController`; this only writes the setting.
+  Future<void> _pickAudioRetentionDays(BuildContext context) async {
+    final l10n = L10n.of(context);
+    const options = [7, 14, 30, 90, 0];
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(l10n.settings_retention_dialogTitle),
+        children: [
+          RadioGroup<int>(
+            groupValue: SettingsService.audioRetentionDays,
+            onChanged: (value) => Navigator.pop(context, value),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final days in options)
+                  RadioListTile<int>(
+                    value: days,
+                    title: Text(
+                      days > 0
+                          ? l10n.settings_retention_optionDays(days)
+                          : l10n.settings_retention_optionForever,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (picked != null) {
+      setState(() => SettingsService.audioRetentionDays = picked);
+    }
   }
 
   Future<void> _exportAllData(BuildContext context) async {

@@ -655,7 +655,75 @@ void main() {
     ) async {
       await pumpSettingsPage(tester);
 
-      expect(find.text('Permissions & privacy'), findsOneWidget);
+      // The section sits below the fold since the Data section grew the
+      // retention tile (Phase 1); scroll it into view like the other
+      // below-fold sections' tests do.
+      final tileFinder = find.text('Permissions & privacy');
+      await tester.scrollUntilVisible(
+        tileFinder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tileFinder, findsOneWidget);
+    });
+
+    testWidgets('shows the egress log row under Privacy', (tester) async {
+      await pumpSettingsPage(tester);
+
+      final tileFinder = find.text('Egress log');
+      await tester.scrollUntilVisible(
+        tileFinder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tileFinder, findsOneWidget);
+    });
+
+    testWidgets('shows the quiet windows row under Privacy', (tester) async {
+      await pumpSettingsPage(tester);
+
+      final tileFinder = find.text('Quiet windows');
+      await tester.scrollUntilVisible(
+        tileFinder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tileFinder, findsOneWidget);
+    });
+  });
+
+  group('Data section', () {
+    testWidgets('the retention tile defaults to 30 days and a pick sticks',
+        (tester) async {
+      await pumpSettingsPage(tester);
+
+      final tileFinder = find.text('Keep raw audio');
+      await tester.scrollUntilVisible(
+        tileFinder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tileFinder, findsOneWidget);
+      expect(find.text('Audio is deleted 30 days after it is transcribed'),
+          findsOneWidget);
+      expect(SettingsService.audioRetentionDays, 30);
+
+      await tester.tap(tileFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('7 days'));
+      await tester.pumpAndSettle();
+
+      expect(SettingsService.audioRetentionDays, 7);
+      expect(find.text('Audio is deleted 7 days after it is transcribed'),
+          findsOneWidget);
     });
   });
 }

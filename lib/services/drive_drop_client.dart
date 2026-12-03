@@ -138,6 +138,16 @@ class GoogleDriveDropClient implements DriveDropClient {
 
   bool _initializeStarted = false;
 
+  /// The OAuth 2.0 **web** client ID of the Google Cloud project that
+  /// holds this app's Android OAuth client (package `org.libreomi.app`,
+  /// pinned-debug SHA-1 — see `android/app/build.gradle.kts`).
+  /// google_sign_in requires it on Android: without it, sign-in fails
+  /// with `clientConfigurationError: serverClientId must be provided`.
+  /// A client ID is a public identifier, not a secret. Empty until the
+  /// project owner completes the console registration; sign-in then
+  /// keeps failing with that same error, which is the intended signal.
+  static const String _serverClientId = '';
+
   // === Sign-in ===
 
   /// `GoogleSignIn.initialize` must run exactly once before any other
@@ -146,7 +156,9 @@ class GoogleDriveDropClient implements DriveDropClient {
   Future<void> _ensureInitialized() async {
     if (_initializeStarted) return;
     _initializeStarted = true;
-    await GoogleSignIn.instance.initialize();
+    await GoogleSignIn.instance.initialize(
+      serverClientId: _serverClientId.isEmpty ? null : _serverClientId,
+    );
   }
 
   @override

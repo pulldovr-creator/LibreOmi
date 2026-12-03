@@ -150,6 +150,15 @@ keyAlias=libreomi
 keyPassword=<key password>
 ```
 
+예외가 하나 있다. **디버그 전용** 고정 키는 `android/app/libreomi-debug.keystore.b64`로
+base64 인코딩해 커밋하고, 빌드가 필요할 때 `libreomi-debug.keystore`로 디코딩한다
+(디코딩된 파일 자체는 ignore 대상 그대로다). CI 러너는 실행마다 새 디버그 키스토어를
+만들므로 고정하지 않으면 빌드마다 서명이 달라져 새 빌드를 기존 설치 위에 업데이트할
+수 없고, Google Cloud의 Android OAuth 클라이언트(인증서 SHA-1
+`08:9F:38:A2:DC:D3:6F:A9:D2:2E:2E:F5:E8:7F:1B:CF:A3:B6:90:E9`로 등록)도 맞지 않게
+된다. debug 빌드와, 릴리스 서명이 없을 때의 release 대체 서명이 이 키를 쓴다. 릴리스
+키와는 무관하며 배포용 키로 쓰지 않는다.
+
 `android/app/build.gradle.kts`는 서명 자료를 다음 순서로 찾는다.
 
 1. `LIBREOMI_KEYSTORE_PATH`, `LIBREOMI_KEYSTORE_PASSWORD`, `LIBREOMI_KEYSTORE_ALIAS`,

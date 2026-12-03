@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -73,7 +74,7 @@ if (!pinnedDebugKeystoreFile.exists()) {
     val encodedKeystore = file("libreomi-debug.keystore.b64")
     if (encodedKeystore.exists()) {
         pinnedDebugKeystoreFile.writeBytes(
-            java.util.Base64.getMimeDecoder().decode(encodedKeystore.readText())
+            Base64.getMimeDecoder().decode(encodedKeystore.readText())
         )
     }
 }

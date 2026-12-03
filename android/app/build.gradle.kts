@@ -64,6 +64,20 @@ if (!hasReleaseSigning) {
     logger.warn("LibreOmi: release builds will be signed with the DEBUG key - $reason. See docs/08-dev-workflow.md §7.")
 }
 
+// The pinned debug keystore (see the pinnedDebug signing config below) is
+// carried in the repo base64-encoded, as libreomi-debug.keystore.b64 next to
+// the decoded file, so it can travel through text-only tooling. Decode it
+// whenever the real keystore is missing; the decoded file stays git-ignored.
+val pinnedDebugKeystoreFile = file("libreomi-debug.keystore")
+if (!pinnedDebugKeystoreFile.exists()) {
+    val encodedKeystore = file("libreomi-debug.keystore.b64")
+    if (encodedKeystore.exists()) {
+        pinnedDebugKeystoreFile.writeBytes(
+            java.util.Base64.getMimeDecoder().decode(encodedKeystore.readText())
+        )
+    }
+}
+
 android {
     namespace = "org.libreomi.app"
     // Flutter 3.47.2's Gradle plugin compiles against 36; see docs/04 §2.
@@ -93,6 +107,21 @@ android {
     }
 
     signingConfigs {
+        // Pinned debug key, carried in the repo base64-encoded (decoded
+        // above; 2026-12-03): CI runners generate a fresh throwaway debug
+        // keystore per machine, so without this every CI-built APK carries
+        // a different signature — Android then refuses to install a new
+        // build over the old one, and the Google Cloud Android OAuth client
+        // (registered against one SHA-1) stops matching. A debug key is
+        // public by design; the password is the conventional "android".
+        // SHA-1 of this key's certificate:
+        // 08:9F:38:A2:DC:D3:6F:A9:D2:2E:2E:F5:E8:7F:1B:CF:A3:B6:90:E9
+        create("pinnedDebug") {
+            storeFile = file("libreomi-debug.keystore")
+            storePassword = "android"
+            keyAlias = "libreomi-debug"
+            keyPassword = "android"
+        }
         if (hasReleaseSigning) {
             // The names below are the SigningConfig properties; the values come from the
             // `release*` vals above, because an unqualified `keyAlias` inside this block would
@@ -107,13 +136,18 @@ android {
     }
 
     buildTypes {
+        debug {
+            // The pinned key, not AGP's per-machine debug key: see the
+            // pinnedDebug signing config above.
+            signingConfig = signingConfigs.getByName("pinnedDebug")
+        }
         release {
             // Signed with the real release key when one is configured above; otherwise the
-            // debug key, so that a release build still succeeds without the secret.
+            // pinned debug key, so that a release build still succeeds without the secret.
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
-                signingConfigs.getByName("debug")
+                signingConfigs.getByName("pinnedDebug")
             }
             // v1 keeps R8 off: minifying would need keep rules for the sherpa-onnx and opus JNI
             // entry points, and a stripped native path fails silently at runtime. See docs/04 §7.
